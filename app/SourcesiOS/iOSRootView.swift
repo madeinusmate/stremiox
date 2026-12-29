@@ -47,12 +47,27 @@ struct iOSRootView: View {
     var body: some View {
         GeometryReader { window in
             #if os(iOS)
-            // SwiftUI owns tab placement, safe areas and Liquid Glass on iOS 26 and later.
-            TabView(selection: $tab) {
-                ForEach(tabs, id: \.self) { item in
-                    page(for: item)
-                        .tabItem { Label(item.title, systemImage: item.inactiveIcon) }
-                        .tag(item)
+            Group {
+                if #available(iOS 26, *) {
+                    TabView(selection: $tab) {
+                        ForEach(tabs.filter { $0 != .search }, id: \.self) { item in
+                            SwiftUI.Tab(item.title, systemImage: item.inactiveIcon, value: item) {
+                                page(for: item)
+                            }
+                        }
+                        SwiftUI.Tab(value: Tab.search, role: .search) {
+                            page(for: .search)
+                        }
+                    }
+                    .tabViewSearchActivation(.searchTabSelection)
+                } else {
+                    TabView(selection: $tab) {
+                        ForEach(tabs, id: \.self) { item in
+                            page(for: item)
+                                .tabItem { Label(item.title, systemImage: item.inactiveIcon) }
+                                .tag(item)
+                        }
+                    }
                 }
             }
             .environment(\.browseLayout, BrowseLayout(size: window.size, safeArea: window.safeAreaInsets))
@@ -120,9 +135,6 @@ struct iOSRootView: View {
     #endif
 }
 
-/// Home: Continue Watching + each installed catalog as a horizontal poster rail, from the shared
-/// engine, under the interactive featured hero. Signed-out shows a sign-in prompt; the rails populate
-/// as the engine hydrates.
 struct iOSHomeView: View {
     /// Only the visible tab contributes its title to the shared window.
     var isActive: Bool = true
@@ -137,10 +149,15 @@ struct iOSHomeView: View {
     /// A Continue-Watching card's direct resume launches the player straight from Home (#11).
     @State private var player: iOSPlayerLaunch?
 
-    /// All Home rail items in display order (Continue Watching first, then catalog rows), as
-    /// `RailItem`s carrying the catalog preview fields so the hero seeds richly. CW entries also
-    /// carry their in-progress `video_id` so a direct resume can confirm the remembered link
-    /// still matches the episode the engine is parked on.
+    private var popularRows: [CoreBoardRow] {
+        ["movie", "series"].compactMap { type in
+            core.boardRows.first { row in
+                row.type == type && (row.title.localizedCaseInsensitiveContains("popular")
+                    || row.id.hasSuffix("|top"))
+            }
+        }
+    }
+
     private var continueWatchingItems: [RailItem] {
         core.continueWatching.map {
             RailItem(id: $0.id, type: $0.type, name: $0.name, poster: $0.poster, progress: $0.progress,
@@ -148,8 +165,7 @@ struct iOSHomeView: View {
         }
     }
 
-    /// The hero's rotation pool: the first ~2-3 of Continue Watching, then the first items of the top
-    /// catalog row, capped by the model. These are the titles a Home visitor sees first.
+    /// Seed the banner from Continue Watching and both popular catalogs.
     private var heroCandidates: [FeaturedHeroItem] {
         // A Continue-Watching entry carries only name + poster (no rating / year / genres), so a
         // CW-sourced hero is bare until the slow background HTTP enrichment lands — and when that fetch
@@ -163,8 +179,11 @@ struct iOSHomeView: View {
             if let meta = metaByID[cw.id] { return FeaturedHeroItem.from(meta: meta) }
             return FeaturedHeroItem.from(cw: cw)
         }
-        if let row = core.boardRows.first(where: { !$0.items.isEmpty }) {
+        for row in popularRows {
             items += row.items.prefix(3).map(FeaturedHeroItem.from(meta:))
+        }
+        if items.isEmpty, let fallback = core.boardRows.first {
+            return fallback.items.prefix(5).map(FeaturedHeroItem.from(meta:))
         }
         return items
     }
@@ -181,9 +200,13 @@ struct iOSHomeView: View {
                     ZStack(alignment: .top) {
                         FeaturedHeroView(model: hero, onOpen: { path.append($0) }, extendsArtwork: true)
                         HStack {
-                            AppMark(size: layout.compactHeight ? 28 : 36)
-                                .frame(height: 44)
-                                .shadow(color: .black.opacity(0.55), radius: 5, y: 1)
+                            Color.white
+                                .frame(width: layout.compactHeight ? 28 : 36, height: 44)
+                                .mask {
+                                    AppMark(size: layout.compactHeight ? 28 : 36)
+                                        .luminanceToAlpha()
+                                }
+                                .opacity(0.6)
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel("iStremio Home")
                                 .accessibilityAddTraits(.isHeader)
@@ -205,9 +228,9 @@ struct iOSHomeView: View {
                         PosterRail(title: "Continue Watching", items: continueWatchingItems,
                                    onTap: handleContinueWatchingTap, menu: .continueWatching)
                     }
-                    ForEach(core.boardRows) { row in
+                    ForEach(popularRows) { row in
                         if !row.items.isEmpty {
-                            PosterRail(title: row.title,
+                            PosterRail(title: row.type == "movie" ? "Popular Movies" : "Popular Shows",
                                        items: row.items.map {
                                            RailItem(id: $0.id, type: $0.type, name: $0.name,
                                                     poster: $0.poster, progress: 0,
@@ -294,99 +317,80 @@ struct iOSHomeView: View {
     }
 }
 
-/// Library: the user's saved titles from the engine, as a poster grid, under the interactive featured
-/// hero. Refreshes as the library changes; reloads while empty since it syncs asynchronously after
-/// sign-in.
 struct iOSLibraryView: View {
-    /// Only the visible tab contributes its title to the shared window.
     var isActive: Bool = true
     @EnvironmentObject private var core: CoreBridge
-    @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var hero = FeaturedHeroModel()
+    @Environment(\.browseLayout) private var layout
     @State private var path: [FeaturedHeroItem] = []
-
-    private var libraryItems: [RailItem] {
-        (core.library?.catalog ?? []).map {
-            RailItem(id: $0.id, type: $0.type, name: $0.name, poster: $0.poster, progress: $0.progress)
-        }
-    }
-
-    /// The hero pool: the first few saved titles. Library entries carry no backdrop field, so (like
-    /// tvOS) the hero derives 16:9 art from metahub for IMDB ids and enriches the rest in the background.
-    private var heroCandidates: [FeaturedHeroItem] {
-        (core.library?.catalog ?? []).prefix(5).map(FeaturedHeroItem.from(cw:))
-    }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                DownloadsLink().actionChip().padding(.horizontal, Theme.Space.md)
-                if let lib = core.library, !lib.catalog.isEmpty {
-                    // Hero is an ambient billboard scroll-header above the grid (shown only when there
-                    // are saved titles), so its Play / Trailer buttons stay tappable. Type + sort
-                    // filter chip rows (#15) sit between the hero and the grid, mirroring the Discover
-                    // chips and the tvOS Library filters; long-press on a card offers the engine's
-                    // library actions (#14). A clean gap separates the hero from the chips (#52).
-                    // LazyVStack (not VStack): the nested horizontal filter-chip ScrollView would let a
-                    // plain VStack adopt the chips' wider-than-screen content width and shift the whole
-                    // column left/clipped (the beta7 "weird viewport"). Greedy-width LazyVStack pins it
-                    // to the viewport, matching Home. See the iOSDiscoverView note for the full rationale.
-                    LazyVStack(alignment: .leading, spacing: Theme.Space.lg) {
-                        FeaturedHeroView(model: hero, onOpen: { path.append($0) })
-                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            filterChips(lib.selectable)
-                            PosterGrid(items: libraryItems, onTap: handleTap, menu: .library)
-                        }
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if let library = core.library {
+                        filters(library.selectable)
                     }
-                    .padding(.bottom, Theme.Space.md)
-                    // Pin the column to the viewport width (same fix as Discover): the adaptive PosterGrid
-                    // can report an over-wide ideal that the LazyVStack adopts, shifting the column left.
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ContentUnavailableViewCompat(title: "Library", systemImage: "books.vertical",
-                        message: "Titles you add to your library in Stremio show up here.")
-                        .frame(minHeight: 420)
+                    if let library = core.library, !library.catalog.isEmpty {
+                        PosterGrid(items: library.catalog.map {
+                            RailItem(id: $0.id, type: $0.type, name: $0.name, poster: $0.poster, progress: $0.progress)
+                        }, onTap: { path.append(.from(rail: $0)) }, menu: .library)
+                    } else {
+                        ContentUnavailableViewCompat(title: "No saved titles", systemImage: "books.vertical",
+                            message: "Save titles from Discover to see them here.")
+                            .frame(maxWidth: .infinity, minHeight: 320)
+                    }
                 }
+                .padding(.bottom, Theme.Space.md)
             }
-            .scrollDismissesHeroRotation(model: hero)
             .background(Theme.Palette.canvas.ignoresSafeArea())
             .browseTitle("Library", isActive: isActive)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink { DownloadsView() } label: {
+                        Label("Downloads", systemImage: "arrow.down.circle")
+                    }
+                }
+            }
             .navigationDestination(for: FeaturedHeroItem.self) { item in
                 iOSDetailView(id: item.id, type: item.type, title: item.name)
             }
-            .onAppear { if core.library?.catalog.isEmpty != false { core.loadLibrary() } }
+            .onAppear {
+                // The engine can publish an uninitialized, empty Library before its first load.
+                if core.library?.selectable.sorts.contains(where: \.selected) != true { core.loadLibrary() }
+            }
         }
-        .onAppear {
-            hero.seed(heroCandidates, reduceMotion: reduceMotion)
+    }
+
+    private func filters(_ options: CoreLibrarySelectable) -> some View {
+        let type = options.types.first(where: \.selected)?.label ?? "All"
+        let sort = options.sorts.first(where: \.selected)?.label ?? "Sort"
+        return HStack(spacing: 8) {
+            if !options.types.isEmpty {
+                Menu {
+                    ForEach(options.types) { item in
+                        choice(item.label, item.selected, item.request)
+                    }
+                } label: { BrowsePill(type, highlighted: true) }
+                .accessibilityLabel("Type, \(type)")
+            }
+            Spacer(minLength: 0)
+            if !options.sorts.isEmpty {
+                Menu {
+                    ForEach(options.sorts) { item in
+                        choice(item.label, item.selected, item.request)
+                    }
+                } label: { BrowsePill(sort, icon: "arrow.up.arrow.down") }
+                .accessibilityLabel("Sort by, \(sort)")
+            }
         }
-        .onChange(of: core.revision) { _ in hero.seed(heroCandidates, reduceMotion: reduceMotion) }
-        .onChange(of: reduceMotion) { value in hero.seed(heroCandidates, reduceMotion: value) }
-        .onDisappear { hero.stop() }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .padding(.horizontal, layout.inset).padding(.top, 8)
     }
 
-    /// Tapping a card opens its detail (decoupled hero, #53); it only quiets the billboard rotation.
-    private func handleTap(_ item: RailItem) {
-        hero.noteInteraction()
-        path.append(FeaturedHeroItem.from(rail: item))
-    }
-
-    /// Type + sort chip rows (#15), mirroring the tvOS `LibraryView.filters`: each chip carries the
-    /// engine's own `request` and dispatches it back via `core.selectLibrary` on tap. The library
-    /// re-emits and the grid + hero refresh on their own.
-    @ViewBuilder private func filterChips(_ selectable: CoreLibrarySelectable) -> some View {
-        chipScroll { ForEach(selectable.types) { t in
-            Button(t.label) { core.selectLibrary(t.request) }
-                .actionChip(selected: t.selected) } }
-        chipScroll { ForEach(selectable.sorts) { s in
-            Button(s.label) { core.selectLibrary(s.request) }
-                .actionChip(selected: s.selected) } }
-    }
-
-    private func chipScroll<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Space.sm) { content() }
-                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
+    private func choice(_ title: String, _ selected: Bool, _ request: CoreLibraryRequest) -> some View {
+        Button { if !selected { core.selectLibrary(request) } } label: {
+            if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
         }
     }
 }
@@ -437,11 +441,7 @@ struct iOSSearchView: View {
             .navigationDestination(for: FeaturedHeroItem.self) { item in
                 iOSDetailView(id: item.id, type: item.type, title: item.name)
             }
-            #if os(iOS)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Movies or series")
-            #else
-            .searchable(text: $query, prompt: "Movies or series")
-            #endif
+            .titleSearch(text: $query)
             .searchSuggestions {
                 ForEach(suggestionTitles, id: \.self) { title in
                     Text(title).searchCompletion(title)
@@ -571,81 +571,224 @@ struct iOSSearchView: View {
     }
 }
 
-/// Keep the full-bleed artwork and grid in sync with both catalog and local filters.
 struct iOSDiscoverView: View {
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var account: StremioAccount
-    @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var hero = FeaturedHeroModel()
-    @State private var path: [FeaturedHeroItem] = []
-
     @Environment(\.browseLayout) private var layout
+    @State private var path: [FeaturedHeroItem] = []
     @State private var filters = DiscoveryFilters()
 
     var body: some View {
-        let items = filters.apply(core.discover?.items ?? [])
-        let candidates = items.prefix(5).map(FeaturedHeroItem.from(meta:))
-        return NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
-                    if let discover = core.discover {
-                        if !items.isEmpty {
-                            FeaturedHeroView(model: hero, onOpen: { path.append($0) }, extendsArtwork: true)
-                                .padding(.top, -layout.safeArea.top)
-                        } else {
-                            Color.clear.frame(height: 12)
-                        }
-                        Section {
-                            PosterGrid(items: items.map {
-                                RailItem(id: $0.id, type: $0.type, name: $0.name, poster: $0.poster, progress: 0,
-                                         background: $0.background, description: $0.description,
-                                         releaseInfo: $0.releaseInfo, imdbRating: $0.imdbRating, genres: $0.genres)
-                            }, onTap: handleTap, onReachEnd: filters.active ? nil : { core.loadDiscoverNextPage() })
-                            DiscoveryFooter(discover: discover, empty: items.isEmpty, filters: $filters,
-                                            more: core.loadDiscoverNextPage)
-                        } header: {
-                            DiscoveryControls(options: discover.selectable, filters: $filters,
-                                              inset: layout.inset, select: core.selectDiscover)
-                                .background(Theme.Palette.canvas)
-                        }
-                    } else if account.isSignedIn {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 100)
-                    } else {
-                        ContentUnavailableViewCompat(title: "Discover", systemImage: "safari",
-                            message: "Sign in to browse your add-ons' catalogs.").frame(minHeight: 420)
+        NavigationStack(path: $path) {
+            VStack(spacing: 0) {
+                if let discover = core.discover {
+                    DiscoveryControls(options: discover.selectable, filters: $filters,
+                                      inset: layout.inset, select: core.selectDiscover)
+                    DiscoverDeck(discover: discover, filters: $filters, items: filters.apply(discover.items)) {
+                        path.append(.from(meta: $0))
                     }
+                    .id(DiscoverySelection(discover.selectable, filters))
+                    .padding(.horizontal, layout.inset)
+                } else if account.isSignedIn {
+                    ProgressView()
+                } else {
+                    ContentUnavailableViewCompat(title: "Discover", systemImage: "safari",
+                        message: "Sign in to browse your add-ons' catalogs.")
                 }
-                .padding(.bottom, Theme.Space.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .id(DiscoverySelection(core.discover?.selectable, filters))
-            .scrollDismissesHeroRotation(model: hero)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.Palette.canvas.ignoresSafeArea())
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
-            // Reserve the status bar for pinned controls while letting the hero draw behind it.
-            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: layout.safeArea.top) }
-            .ignoresSafeArea(.container, edges: .top)
             #endif
             .navigationDestination(for: FeaturedHeroItem.self) { item in
                 iOSDetailView(id: item.id, type: item.type, title: item.name)
             }
             .onAppear { if core.discover == nil { core.loadDiscover() } }
         }
-        .onAppear { hero.seed(candidates, reduceMotion: reduceMotion) }
-        .onChange(of: candidates) { hero.seed($0, reduceMotion: reduceMotion) }
-        .onChange(of: reduceMotion) { hero.seed(candidates, reduceMotion: $0) }
-        .onDisappear { hero.stop() }
+    }
+}
+
+private struct DiscoverDeck: View {
+    let discover: CoreDiscover
+    @Binding var filters: DiscoveryFilters
+    let items: [CoreMeta]
+    let open: (CoreMeta) -> Void
+    @EnvironmentObject private var core: CoreBridge
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var seen: Set<String> = []
+    @State private var offset: CGFloat = 0
+    @State private var leaving = false
+
+    var body: some View {
+        // Keep sorting off the drag path. Look ahead just far enough to prefetch the next page.
+        let remaining = Array(items.lazy.filter { !seen.contains($0.id) }.prefix(4))
+        GeometryReader { proxy in
+            let width = max(1, min(proxy.size.width, 520))
+            if let current = remaining.first {
+                VStack(spacing: 16) {
+                    ZStack {
+                        ForEach(remaining.prefix(2).reversed()) { item in
+                            let front = item.id == current.id
+                            card(item, front: front)
+                                .scaleEffect(front || reduceMotion ? 1 : 0.94 + min(abs(offset) / width, 1) * 0.06, anchor: .bottom)
+                                .rotationEffect(.degrees(front && !reduceMotion ? Double(offset / width) * 10 : 0))
+                                .offset(x: front && !reduceMotion ? offset : 0, y: front ? 0 : 8)
+                                .opacity(front && reduceMotion && leaving ? 0 : 1)
+                                .accessibilityHidden(!front)
+                                .allowsHitTesting(front)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .overlay {
+                        // Keep the action legible even when the card is mostly offscreen.
+                        swipeFeedback(width: width)
+                    }
+                    .gesture(swipe(current, width: width))
+                    .onTapGesture { open(current) }
+                    .accessibilityAction { open(current) }
+                    HStack(spacing: 14) {
+                        Button { dismiss(current, save: false, width: width) } label: {
+                            Label("Skip", systemImage: "xmark").frame(maxWidth: .infinity, minHeight: 48)
+                                .controlGlass(in: Capsule())
+                        }
+                        Button { dismiss(current, save: true, width: width) } label: {
+                            Label("Add to Library", systemImage: "plus")
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .foregroundStyle(.black).controlGlass(in: Capsule(), tint: .white)
+                        }.accessibilityHint("Adds to Library")
+                    }
+                    .font(.headline).buttonStyle(.plain)
+                }
+                .padding(.vertical, 8)
+                .frame(width: width, height: proxy.size.height)
+                .frame(maxWidth: .infinity)
+                .allowsHitTesting(!leaving)
+                .task(id: current.id) {
+                    if remaining.count <= 3 && !filters.active { core.loadDiscoverNextPage() }
+                }
+            } else {
+                VStack(spacing: 14) {
+                    if !items.isEmpty && discover.catalog.last?.content?.isLoading != true {
+                        Text("You’ve seen all loaded titles").font(.headline)
+                        Button("Start Over") { seen.removeAll() }.actionChip()
+                    }
+                    DiscoveryFooter(discover: discover, empty: items.isEmpty, filters: $filters,
+                                    more: core.loadDiscoverNextPage)
+                    if !items.isEmpty && !filters.active && discover.selectable.nextPage != nil
+                        && discover.catalog.last?.content?.isLoading != true {
+                        Button("Load More Titles") { core.loadDiscoverNextPage() }.actionChip()
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .clipped()
     }
 
-    /// Tapping a card opens its detail (decoupled hero, #53); it only quiets the billboard rotation.
-    private func handleTap(_ item: RailItem) {
-        hero.noteInteraction()
-        path.append(FeaturedHeroItem.from(rail: item))
+    private func card(_ item: CoreMeta, front: Bool) -> some View {
+        GeometryReader { proxy in
+            let wide = proxy.size.width > proxy.size.height
+            let art = wide ? item.background ?? item.poster : item.poster ?? item.background
+            Theme.Palette.surface1
+                .overlay {
+                    AsyncImage(url: art.flatMap(URL.init(string:))) { phase in
+                        phase.image?.resizable().scaledToFill()
+                    }
+                }
+                .clipped()
+                .overlay {
+                    LinearGradient(colors: [.clear, .black.opacity(0.12), .black.opacity(0.97)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(item.name).font(.title.bold()).lineLimit(2).minimumScaleFactor(0.7)
+                        HStack(spacing: 10) {
+                            if let rating = item.imdbRating {
+                                Label(rating, systemImage: "star.fill").foregroundStyle(.yellow)
+                            }
+                            Text([item.releaseInfo, item.genres?.prefix(2).joined(separator: " · ")]
+                                .compactMap { $0 }.joined(separator: " · "))
+                        }.font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if proxy.size.height > 380, let description = item.description {
+                            Text(description).font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(3)
+                        }
+                    }
+                    .foregroundStyle(.white).padding(20)
+                }
+                .overlay {
+                    if front {
+                        swipeColor.opacity(0.38 * swipeProgress(width: proxy.size.width))
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Tap for details, swipe left to skip or right to add to Library")
+        .contextMenu {
+            Button("Mark Watched") { core.setCatalogWatched(metaId: item.id, true) }
+            Button("Mark Unwatched") { core.setCatalogWatched(metaId: item.id, false) }
+        }
     }
 
+    private var swipeColor: Color { offset > 0 ? .mint : .red }
 
+    private func swipeProgress(width: CGFloat) -> Double {
+        min(1, abs(offset) / max(1, width * 0.28))
+    }
+
+    @ViewBuilder private func swipeFeedback(width: CGFloat) -> some View {
+        if offset != 0 {
+            let adding = offset > 0
+            let progress = swipeProgress(width: width)
+            Label(adding ? "Add to Library" : "Skip", systemImage: adding ? "plus.circle.fill" : "xmark.circle.fill")
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 22).padding(.vertical, 16)
+                .background(.black.opacity(0.88), in: Capsule())
+                .overlay { Capsule().strokeBorder(swipeColor, lineWidth: 3) }
+                .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
+                .scaleEffect(reduceMotion ? 1 : 0.9 + 0.1 * progress)
+                .opacity(min(1, progress * 3))
+                .transition(.opacity)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func swipe(_ item: CoreMeta, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard !leaving else { return }
+                offset = abs(value.translation.width) > abs(value.translation.height) ? value.translation.width : 0
+            }
+            .onEnded { value in
+                let dx = value.translation.width
+                let projected = value.predictedEndTranslation.width
+                if abs(dx) > abs(value.translation.height),
+                   abs(dx) > width * 0.28 || (abs(projected) > width * 0.55 && dx * projected > 0) {
+                    dismiss(item, save: dx > 0, width: width)
+                } else {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { offset = 0 }
+                }
+            }
+    }
+
+    private func dismiss(_ item: CoreMeta, save: Bool, width: CGFloat) {
+        guard !leaving else { return }
+        if save { core.addToLibrary(metaId: item.id) }
+        withAnimation(.easeOut(duration: 0.2)) {
+            leaving = true
+            offset = width * (save ? 1.3 : -1.3)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            seen.insert(item.id)
+            leaving = false
+            offset = 0
+        }
+    }
 }
 
 /// One catalog row's tappable poster. Beyond the poster + progress the card needs, it carries the
@@ -954,9 +1097,6 @@ private struct PosterGrid: View {
     /// Which long-press context menu each card shows on this surface (#14). `.none` for surfaces
     /// where no engine action applies.
     var menu: iOSPosterMenu = .none
-    /// Called when the LAST card appears — the infinite-scroll hook for paginated grids (Discover).
-    /// The grid stays generic; the caller decides whether and what to load next. nil = no pagination.
-    var onReachEnd: (() -> Void)? = nil
     @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
     @Environment(\.browseLayout) private var layout
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: layout.gridMinimum), spacing: 12)] }
@@ -972,10 +1112,6 @@ private struct PosterGrid: View {
                 .accessibilityLabel(item.name)
                 .accessibilityHint("Opens details")
                 .accessibilityValue(item.progress > 0 ? "\(Int(item.progress * 100)) percent watched" : "")
-                // Infinite scroll: when the last card materializes (LazyVGrid only builds visible
-                // cells), ask the caller to load the next page. The engine + CoreBridge guards make
-                // this a no-op at the end or while a page is already in flight.
-                .onAppear { if item.id == items.last?.id { onReachEnd?() } }
             }
         }
         .frame(maxWidth: .infinity)
@@ -1026,10 +1162,6 @@ private struct PosterRail: View {
         }
     }
 }
-
-// The old image-only `iOSHeroBackdrop` was replaced by the interactive `FeaturedHeroView`
-// (FeaturedHeroView.swift) on all three browse screens; its 16:9-art helpers now live on
-// `FeaturedHeroItem`.
 
 private struct PosterCardiOS: View {
     let id: String
@@ -1137,6 +1269,19 @@ private struct PosterContextMenu: ViewModifier {
 extension View {
     fileprivate func visiblePage(_ visible: Bool) -> some View {
         opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
+    }
+
+    @ViewBuilder fileprivate func titleSearch(text: Binding<String>) -> some View {
+        #if os(iOS)
+        if #available(iOS 26, *) {
+            searchable(text: text, prompt: "Movies or series")
+                .searchPresentationToolbarBehavior(.avoidHidingContent)
+        } else {
+            searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Movies or series")
+        }
+        #else
+        searchable(text: text, prompt: "Movies or series")
+        #endif
     }
 
     func browseTitle(_ pageTitle: String, isActive: Bool = true) -> some View {

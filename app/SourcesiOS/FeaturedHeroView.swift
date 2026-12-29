@@ -141,7 +141,7 @@ struct FeaturedHeroView: View {
                         .frame(width: 24, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Featured title \(page + 1) of \(model.pageCount)")
+                .accessibilityLabel("Banner title \(page + 1) of \(model.pageCount)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }

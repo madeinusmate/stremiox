@@ -23,7 +23,7 @@ struct DiscoveryControls: View {
                         }.pickerStyle(.menu)
                         if filters.active { Button("Clear Refinements") { filters = .init() } }
                     } label: {
-                        pill("", icon: "slider.horizontal.3", highlighted: filters.active)
+                        BrowsePill("", icon: "slider.horizontal.3", highlighted: filters.active)
                     }
                     .accessibilityLabel("Sort and filter")
                     if !options.types.isEmpty {
@@ -32,7 +32,7 @@ struct DiscoveryControls: View {
                             ForEach(options.types) { item in
                                 choice(typeName(item.type), item.selected, item.request)
                             }
-                        } label: { pill(typeName(type), icon: nil, highlighted: true) }
+                        } label: { BrowsePill(typeName(type), highlighted: true) }
                         .accessibilityLabel("Type, \(typeName(type))")
                     }
                     if !options.catalogs.isEmpty {
@@ -41,7 +41,7 @@ struct DiscoveryControls: View {
                             ForEach(options.catalogs, id: \.request) { item in
                                 choice(item.catalog, item.selected, item.request)
                             }
-                        } label: { pill(title, icon: nil) }
+                        } label: { BrowsePill(title) }
                         .accessibilityLabel("Catalog, \(title)")
                     }
                     ForEach(options.extra.filter { !$0.options.isEmpty }, id: \.name) { extra in
@@ -51,7 +51,7 @@ struct DiscoveryControls: View {
                             ForEach(extra.options) { item in
                                 choice(item.label, item.selected, item.request)
                             }
-                        } label: { pill(value ?? (name == "Genre" ? "Genres" : name), icon: nil, highlighted: value != nil) }
+                        } label: { BrowsePill(value ?? (name == "Genre" ? "Genres" : name), highlighted: value != nil) }
                         .accessibilityLabel("\(name), \(value ?? "All")")
                     }
                 }
@@ -80,8 +80,20 @@ struct DiscoveryControls: View {
             if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
         }
     }
+}
 
-    private func pill(_ title: String, icon: String?, highlighted: Bool = false) -> some View {
+struct BrowsePill: View {
+    let title: String
+    let icon: String?
+    let highlighted: Bool
+
+    init(_ title: String, icon: String? = nil, highlighted: Bool = false) {
+        self.title = title
+        self.icon = icon
+        self.highlighted = highlighted
+    }
+
+    var body: some View {
         HStack(spacing: 6) {
             if let icon { Image(systemName: icon) }
             if !title.isEmpty {

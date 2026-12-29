@@ -338,6 +338,29 @@ enum StreamRanking {
         return nil
     }
 
+    /// Torrentio marks the indexer with a gear. Other add-ons use labeled fields.
+    /// Tracker hosts and release names don't reliably identify the listing site.
+    static func torrentSite(_ stream: CoreStream) -> String? {
+        let pattern = #"(?i)(?:⚙\uFE0F?|\b(?:indexer|provider|torrent site|source)\s*:)\h*([\p{L}\p{N}][\p{L}\p{N}._+&'() -]{0,47})(?![\p{L}\p{N}./:])"#
+        guard let re = regex(pattern) else { return nil }
+        for text in [stream.description, stream.name].compactMap({ $0 }) {
+            guard let match = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let range = Range(match.range(at: 1), in: text) else { continue }
+            let site = text[range].trimmingCharacters(in: .whitespaces)
+            switch site.lowercased() {
+            case "thepiratebay", "piratebay", "tpb": return "The Pirate Bay"
+            case "eztv": return "EZTV"
+            case "unknown", "torrent", "other": continue
+            default: return site
+            }
+        }
+        return nil
+    }
+
+    static func seederCount(_ stream: CoreStream) -> Int? {
+        seederCount(qualityText(stream))
+    }
+
     /// Classify a stream into the four source categories used for user-rankable tier scoring.
     /// The tag grammar below is verified against the formatter source of the four major
     /// stream add-ons; missing a form here drops a debrid stream into the DIRECT tier

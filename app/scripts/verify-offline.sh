@@ -89,7 +89,7 @@ enum StreamRanking { static func qualityLabel(_ stream: CoreStream) -> String { 
     }
 }
 SWIFT
-swiftc CoreModels.swift TorrentTrackers.swift NetworkStats.swift OfflineStore.swift "$work"/*.swift -o "$work/test"
+swiftc AppSupport.swift CoreModels.swift TorrentTrackers.swift NetworkStats.swift OfflineStore.swift "$work"/*.swift -o "$work/test"
 for attempt in {1..100}; do
     if [[ -s "$work/port" ]]; then break; fi
     sleep 0.1

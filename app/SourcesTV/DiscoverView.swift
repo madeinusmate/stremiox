@@ -8,34 +8,36 @@ struct DiscoverView: View {
     @EnvironmentObject private var account: StremioAccount
     @StateObject private var focusModel = FocusedItemModel()
     @State private var filters = DiscoveryFilters()
-    private let columns = Array(repeating: GridItem(.fixed(kPosterWidth), spacing: Theme.Space.lg), count: 6)
 
     var body: some View {
         let items = filters.apply(core.discover?.items ?? [])
         return NavigationStack {
-            ZStack {
-                // The living backdrop: art owns the screen, details pinned above the strip. The
-                // filters and grid live in the bottom strip.
-                if !items.isEmpty { BrowseHeroBackdrop(model: focusModel, detailsBottom: 520) }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Space.md) {
-                        if let discover = core.discover {
-                            DiscoveryControls(options: discover.selectable, filters: $filters,
-                                              inset: Theme.Space.screenEdge, select: core.selectDiscover)
-                            if !items.isEmpty { grid(items) }
-                            DiscoveryFooter(discover: discover, empty: items.isEmpty, filters: $filters,
-                                            more: core.loadDiscoverNextPage)
-                        } else if account.isSignedIn {
-                            BigSpinner()
-                                .padding(Theme.Space.xxl).frame(maxWidth: .infinity)
-                        } else {
-                            CoreEmptyState.signedOut
-                        }
-                    }
-                    .padding(.top, 42)
-                    .padding(.bottom, Theme.Space.xl)
+            ZStack(alignment: .bottom) {
+                if !items.isEmpty {
+                    BrowseHeroBackdrop(model: focusModel, detailsBottom: filters.active ? 630 : 550)
                 }
-                .heroBottomStrip()
+                if let discover = core.discover {
+                    VStack(spacing: Theme.Space.sm) {
+                        DiscoveryControls(options: discover.selectable, filters: $filters,
+                                          inset: Theme.Space.screenEdge, select: core.selectDiscover)
+                            .focusSection()
+                        ScrollView {
+                            VStack(spacing: Theme.Space.md) {
+                                if !items.isEmpty { grid(items) }
+                                DiscoveryFooter(discover: discover, empty: items.isEmpty, filters: $filters,
+                                                more: core.loadDiscoverNextPage)
+                            }
+                            .padding(.bottom, Theme.Space.lg)
+                        }
+                        .frame(height: 390)
+                        .id(DiscoverySelection(discover.selectable, filters))
+                    }
+                    .frame(maxHeight: .infinity, alignment: items.isEmpty ? .center : .bottom)
+                } else if account.isSignedIn {
+                    BigSpinner().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    CoreEmptyState.signedOut
+                }
             }
             .background(Theme.Palette.canvas.ignoresSafeArea())
         }
@@ -49,7 +51,7 @@ struct DiscoverView: View {
     }
 
     private func grid(_ items: [CoreMeta]) -> some View {
-        LazyVGrid(columns: columns, spacing: Theme.Space.xl) {
+        LazyVGrid(columns: browsePosterColumns, spacing: Theme.Space.xl) {
             ForEach(items) { item in
                 PosterCard(title: item.name, poster: item.poster, type: item.type, id: item.id,
                            menu: .catalog,

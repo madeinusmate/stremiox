@@ -7,6 +7,17 @@ import Foundation
 /// from the stream's name + description + filename, where add-ons put their tags. Deliberately simple:
 /// seeders matter mainly for raw torrents, which a debrid user rarely lands on.
 enum StreamRanking {
+    /// Keep a manual choice while it remains in the current title’s filtered results.
+    static func movieSelection(in groups: [CoreStreamSourceGroup], selectedMovieURL: URL?,
+                               continuity: String?) -> CoreStream? {
+        guard !groups.isEmpty else { return nil }
+        if let selectedMovieURL,
+           let match = groups.lazy.flatMap(\.streams).first(where: { $0.playableURL == selectedMovieURL }) {
+            return match
+        }
+        return StreamRanking.best(groups, continuity: continuity)
+    }
+
     // MARK: - Caches
 
     /// `String.range(of:options:.regularExpression)` recompiles the ICU pattern on EVERY call,

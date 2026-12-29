@@ -6,6 +6,7 @@ import UIKit
 
 /// Standard poster width across the app. Posters are 2:3, so height is `width * 1.5`.
 let kPosterWidth: CGFloat = 200
+let browsePosterColumns = Array(repeating: GridItem(.fixed(kPosterWidth), spacing: Theme.Space.lg), count: 7)
 
 /// In-memory poster cache, on top of the shared URLCache (disk). Decoded images, evicted under memory
 /// pressure. Keyed by URL so a poster shown in several rails decodes once.
@@ -130,11 +131,11 @@ extension CoreCWItem {
     private static var enrichmentCache: [String: FocusedHero] = [:]   // session-wide, across pages
 
     func focus(_ hero: FocusedHero, showsDetails: Bool = true) {
+        pending?.cancel()
         if hero == self.hero {
             if detailsVisible != showsDetails { detailsVisible = showsDetails }
             return
         }
-        pending?.cancel()
         let resolved = Self.resolve(hero)
         pending = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 150_000_000)
@@ -157,7 +158,11 @@ extension CoreCWItem {
     /// ("62% watched") from the incoming library hero.
     private static func resolve(_ hero: FocusedHero) -> FocusedHero {
         loadCacheIfNeeded()
-        guard let cached = enrichmentCache[hero.id] else { return hero }
+        // Continue Watching and Library can reuse metadata already loaded on Home.
+        let catalog = hero.overview == nil && enrichmentCache[hero.id] == nil
+            ? CoreBridge.shared.boardRows.lazy.flatMap(\.items).first { $0.id == hero.id && $0.type == hero.type }
+            : nil
+        guard let cached = enrichmentCache[hero.id] ?? catalog?.focusedHero else { return hero }
         let watchedTail = hero.metaLine.components(separatedBy: "  ·  ").first { $0.hasSuffix("% watched") }
         let line = watchedTail.map { "\(cached.metaLine)  ·  \($0)" } ?? cached.metaLine
         return FocusedHero(id: hero.id, type: hero.type, title: hero.title,
@@ -584,6 +589,26 @@ struct CoreEmptyState: View {
 struct BigSpinner: View {
     var body: some View {
         ProgressView().scaleEffect(1.5).tint(Theme.Palette.accent)
+    }
+}
+
+/// Menu on a pushed page must pop that page. If focus is on the tab bar, tvOS
+/// treats Menu as leaving the app, which is what the Sources and Downloads screens hit.
+private struct TVMenuPopsScreen: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .focusSection()
+            .onExitCommand { dismiss() }
+            .onAppear { TabBarVisibility.setHidden(true) }
+            .onDisappear { TabBarVisibility.setHidden(false) }
+    }
+}
+
+extension View {
+    func tvMenuPopsScreen() -> some View {
+        modifier(TVMenuPopsScreen())
     }
 }
 

@@ -328,7 +328,8 @@ struct iOSLibraryView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let library = core.library {
-                        filters(library.selectable)
+                        LibraryFilters(options: library.selectable)
+                            .padding(.horizontal, layout.inset).padding(.top, 8)
                     }
                     if let library = core.library, !library.catalog.isEmpty {
                         PosterGrid(items: library.catalog.map {
@@ -358,39 +359,6 @@ struct iOSLibraryView: View {
                 // The engine can publish an uninitialized, empty Library before its first load.
                 if core.library?.selectable.sorts.contains(where: \.selected) != true { core.loadLibrary() }
             }
-        }
-    }
-
-    private func filters(_ options: CoreLibrarySelectable) -> some View {
-        let type = options.types.first(where: \.selected)?.label ?? "All"
-        let sort = options.sorts.first(where: \.selected)?.label ?? "Sort"
-        return HStack(spacing: 8) {
-            if !options.types.isEmpty {
-                Menu {
-                    ForEach(options.types) { item in
-                        choice(item.label, item.selected, item.request)
-                    }
-                } label: { BrowsePill(type, highlighted: true) }
-                .accessibilityLabel("Type, \(type)")
-            }
-            Spacer(minLength: 0)
-            if !options.sorts.isEmpty {
-                Menu {
-                    ForEach(options.sorts) { item in
-                        choice(item.label, item.selected, item.request)
-                    }
-                } label: { BrowsePill(sort, icon: "arrow.up.arrow.down") }
-                .accessibilityLabel("Sort by, \(sort)")
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .padding(.horizontal, layout.inset).padding(.top, 8)
-    }
-
-    private func choice(_ title: String, _ selected: Bool, _ request: CoreLibraryRequest) -> some View {
-        Button { if !selected { core.selectLibrary(request) } } label: {
-            if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
         }
     }
 }

@@ -450,12 +450,7 @@ struct iOSDetailView: View {
     // Resolve the choice against the current results so late add-ons don't override a manual
     // selection and a filtered-out stream can't remain the Watch or Download target.
     private func movieSelection(in groups: [CoreStreamSourceGroup]) -> CoreStream? {
-        guard !groups.isEmpty else { return nil }
-        if let selectedMovieURL,
-           let match = groups.lazy.flatMap(\.streams).first(where: { $0.playableURL == selectedMovieURL }) {
-            return match
-        }
-        return StreamRanking.best(groups, continuity: rememberedQuality)
+        StreamRanking.movieSelection(in: groups, selectedMovieURL: selectedMovieURL, continuity: rememberedQuality)
     }
 
     private func qualityButton(_ selected: CoreStream?) -> some View {
@@ -1296,46 +1291,6 @@ struct iOSSourceList: View {
         let count = streamCount
         if count == 0 { return loading ? "Searching" : "None found" }
         return loading ? "\(count) so far" : "\(count)"
-    }
-}
-
-private struct MovieSourceLabel: View {
-    let stream: CoreStream
-    let selected: Bool
-
-    var body: some View {
-        let detail = StreamRanking.sourceDetail(stream)
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(detail.tags).font(.headline)
-                    Spacer(minLength: 0)
-                    if let size = detail.size {
-                        Text(size).font(.subheadline.weight(.medium)).fixedSize()
-                    }
-                }
-                if !stream.isTorrent, let name = stream.behaviorHints?.filename ?? stream.description?.split(whereSeparator: \.isNewline).first.map(String.init) ?? stream.name {
-                    Text(name).lineLimit(1).truncationMode(.middle)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                if stream.isTorrent {
-                    let seeds = StreamRanking.seederCount(stream)
-                    ActionFlow(spacing: 12) {
-                        if let site = StreamRanking.torrentSite(stream) {
-                            Text(site).fontWeight(.semibold).foregroundStyle(.primary)
-                        }
-                        Label("Seeds \(seeds.map(String.init) ?? "—")", systemImage: "arrow.up.circle")
-                    }
-                    .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
-                }
-            }
-            Image(systemName: stream.playableURL == nil ? "lock" : selected ? "checkmark.circle.fill" : "circle")
-                .font(.title3)
-                .foregroundStyle(selected ? Theme.Palette.accent : Theme.Palette.textTertiary)
-                .accessibilityHidden(true)
-        }
-        .padding(14)
-        .contentShape(Rectangle())
     }
 }
 

@@ -134,3 +134,44 @@ struct DiscoveryFooter: View {
         }.frame(maxWidth: .infinity)
     }
 }
+
+struct LibraryFilters: View {
+    let options: CoreLibrarySelectable
+    @EnvironmentObject private var core: CoreBridge
+
+    var body: some View {
+        let type = options.types.first(where: \.selected)?.label ?? "All"
+        let sort = options.sorts.first(where: \.selected)?.label ?? "Sort"
+        return HStack(spacing: Theme.Space.md) {
+            if !options.types.isEmpty {
+                Menu {
+                    ForEach(options.types) { item in
+                        choice(item.label, item.selected, item.request)
+                    }
+                } label: { BrowsePill(type, highlighted: true) }
+                .accessibilityLabel("Type, \(type)")
+            }
+            #if !os(tvOS)
+            Spacer(minLength: 0)
+            #endif
+            if !options.sorts.isEmpty {
+                Menu {
+                    ForEach(options.sorts) { item in
+                        choice(item.label, item.selected, item.request)
+                    }
+                } label: { BrowsePill(sort, icon: "arrow.up.arrow.down") }
+                .accessibilityLabel("Sort by, \(sort)")
+            }
+        }
+        #if !os(tvOS)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        #endif
+    }
+
+    private func choice(_ title: String, _ selected: Bool, _ request: CoreLibraryRequest) -> some View {
+        Button { if !selected { core.selectLibrary(request) } } label: {
+            if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }
+    }
+}

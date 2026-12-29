@@ -12,9 +12,15 @@ struct DetailView: View {
     @EnvironmentObject private var profiles: ProfileStore
     @EnvironmentObject private var presenter: PlayerPresenter   // root-replacement player presentation (Trailer)
 
+    @State private var selectedMovieURL: URL?
+    @State private var showingSources = false
+    @State private var showingDownloads = false
+    @State private var searchTimedOut = false
+    @AppStorage(PlaybackSettings.Key.directLinksOnly) private var directLinksOnly = false
+
     var body: some View {
         Group {
-            if let meta = core.metaDetails?.meta {
+            if let meta = core.metaDetails?.meta, meta.id == id {
                 // Live (tv / channel / events) gets its own stripped-down page BEFORE the movie
                 // fallback (today live falls through to moviePage): backdrop + name + a red LIVE
                 // badge + the channel source list, with NO VOD chrome — no trailer chip, no movie
@@ -22,8 +28,8 @@ struct DetailView: View {
                 // so the player's live-tuned path engages (see TVPlayerView.initialLiveMode).
                 if LiveTypes.contains(type) {
                     livePage(meta)
-                } else if type == "series", let videos = meta.videos, !videos.isEmpty {
-                    seriesPage(meta, videos: videos)
+                } else if type == "series" {
+                    seriesPage(meta, videos: meta.videos ?? [])
                 } else {
                     moviePage(meta)
                 }
@@ -39,7 +45,16 @@ struct DetailView: View {
         // TV overscan, and pushing the whole page into them clipped the top of the detail page
         // on TVs that crop (field report). The backdrops self-bleed (FullBleedBackdrop ignores
         // the safe area itself), so only text and controls moved back inside the safe zone.
-        .onAppear { core.loadMeta(type: type, id: id); captureHero() }
+        .onAppear {
+            if type == "movie" {
+                if core.metaDetails?.meta?.id != id || core.streamLoadProgress(forStreamId: id).total == 0 {
+                    core.loadMeta(type: type, id: id, streamType: type, streamId: id)
+                }
+            } else {
+                core.loadMeta(type: type, id: id)
+            }
+            captureHero()
+        }
         .onChange(of: core.metaDetails?.meta?.id) { captureHero() }
     }
 
@@ -60,53 +75,124 @@ struct DetailView: View {
             : profiles.watchedVideoIds(forMeta: meta.id)
         let primary = seriesPrimaryEpisode(videos, watched: watched, metaID: meta.id)
         let primaryProgress = primary.map { episodeProgress($0.video, metaID: meta.id) } ?? 0
-        return ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                    hero(meta, primaryEpisode: primary?.video, primaryIsResume: primary?.isResume == true,
-                         primaryProgress: primaryProgress,
-                         scrollToContent: { withAnimation { proxy.scrollTo("detailContent", anchor: .top) } })
-                    CoreSeasonedEpisodes(meta: meta, videos: videos,
-                                         watched: watched,
-                                         initialSeason: primary?.video.season)
-                        .id("detailContent")
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.lg) {
+                detailHeader(meta) {
+                    HStack(spacing: Theme.Space.md) {
+                        if let primary {
+                            let video = primary.video
+                            NavigationLink {
+                                CoreEpisodeStreams(meta: meta, video: video, season: video.season ?? 0,
+                                                   episodes: seasonEpisodes(videos: videos, season: video.season ?? 0))
+                            } label: {
+                                Label(primaryEpisodeLabel(video, isResume: primary.isResume), systemImage: "play.fill")
+                            }
+                            .primaryActionButton()
+                            .overlay(alignment: .bottom) {
+                                if primary.isResume && primaryProgress > 0.01 {
+                                    ProgressStripe(value: primaryProgress).padding(.horizontal, 24).offset(y: 10)
+                                }
+                            }
+                        }
+                        trailerChip(meta)
+                        LibraryChip()
+                    }
                 }
-                .padding(.bottom, Theme.Space.xl)
+                if videos.isEmpty {
+                    Text("No episodes available").padding(.horizontal, Theme.Space.screenEdge)
+                } else {
+                    CoreSeasonedEpisodes(meta: meta, videos: videos, watched: watched,
+                                         initialSeason: primary?.video.season)
+                }
             }
+            .padding(.bottom, Theme.Space.xl)
         }
     }
 
-    /// Movies get the full-bleed cinematic page: the backdrop fills the whole viewport (no dead black
-    /// band under the buttons), the title block sits on the lower band, and the source list scrolls
-    /// over the scrimmed artwork.
-    private func moviePage(_ m: CoreMetaItem) -> some View {
-        ZStack {
-            FullBleedBackdrop(url: m.background ?? m.poster)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.lg) {
-                    Spacer().frame(height: 380)
-                    VStack(alignment: .leading, spacing: Theme.Space.sm) {
-                        TVTitleArt(title: m.name, logo: m.logo)
-                        metaRow(m)
-                        if let d = m.description, !d.isEmpty {
-                            Text(d)
-                                .font(Theme.Typography.body)
-                                .foregroundStyle(Theme.Palette.textSecondary)
-                                .lineLimit(4).lineSpacing(2)
-                                .frame(maxWidth: 1000, alignment: .leading)
-                        }
-                        HStack(spacing: Theme.Space.sm) { trailerChip(m) }
-                            .padding(.top, Theme.Space.xs)
-                    }
-                    CoreStreamList(title: m.name,
-                                   meta: PlaybackMeta(libraryId: m.id, videoId: m.id, type: type,
-                                                      name: m.name, poster: m.poster,
-                                                      season: nil, episode: nil))
-                }
-                .padding(.horizontal, Theme.Space.screenEdge)
-                .padding(.bottom, Theme.Space.xl)
+    private func detailHeader<Actions: View>(_ m: CoreMetaItem, @ViewBuilder actions: () -> Actions) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            VStack(alignment: .leading, spacing: Theme.Space.sm) {
+                TVTitleArt(title: m.name, logo: m.logo)
+                metaRow(m)
+            }
+            .frame(maxWidth: .infinity, minHeight: type == "series" ? 390 : 480, alignment: .bottomLeading)
+            actions().focusSection()
+            if let overview = m.description, !overview.isEmpty {
+                Text(overview)
+                    .font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
+                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 1100, alignment: .leading)
             }
         }
+        .padding(.horizontal, Theme.Space.screenEdge)
+        .padding(.bottom, Theme.Space.md)
+        .background {
+            FullBleedBackdrop(url: m.background ?? m.poster)
+                .overlay(LinearGradient(colors: [.clear, Theme.Palette.canvas],
+                                        startPoint: .center, endPoint: .bottom))
+        }
+    }
+
+    private func moviePage(_ m: CoreMetaItem) -> some View {
+        let playback = PlaybackMeta(libraryId: id, videoId: id, type: type, name: m.name,
+                                    poster: m.poster, season: nil, episode: nil)
+        let groups = StreamRanking.rankedGroups(filteredGroups(core.streamGroups(forStreamId: id),
+                                                              directLinksOnly: directLinksOnly))
+        let remembered = LastStreamStore.entry(for: id, profileID: profiles.activeID)?.qualityText
+        let selection = StreamRanking.movieSelection(in: groups, selectedMovieURL: selectedMovieURL, continuity: remembered)
+        let progress = core.streamLoadProgress(forStreamId: id)
+        let searching = !searchTimedOut && (progress.total == 0 || progress.loaded < progress.total)
+        return ScrollView {
+            detailHeader(m) {
+                HStack(spacing: Theme.Space.md) {
+                    Button {
+                        if let selection { presenter.playSource(selection, title: m.name, meta: playback, episodes: [], core: core) }
+                    } label: {
+                        Label("Watch", systemImage: "play.fill")
+                    }
+                    .primaryActionButton()
+                    .disabled(selection == nil)
+                    trailerChip(m)
+                    LibraryChip()
+                    Spacer(minLength: Theme.Space.sm)
+                    Button { showingSources = true } label: {
+                        HStack(spacing: 10) {
+                            if let selection {
+                                Text([StreamRanking.qualityLabel(selection), StreamRanking.sourceDetail(selection).size]
+                                    .compactMap { $0 }.joined(separator: " · "))
+                            } else if searching {
+                                ProgressView()
+                                Text("Finding sources…")
+                            } else {
+                                Text("No sources")
+                            }
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                        }
+                    }
+                    .actionChip()
+                    .accessibilityHint("Choose a source")
+                    if let selection, selection.isTorrent {
+                        DownloadButton(stream: selection, meta: playback) { showingDownloads = true }
+                    }
+                }
+                .lineLimit(1)
+            }
+        }
+        .navigationDestination(isPresented: $showingDownloads) { DownloadsView() }
+        .navigationDestination(isPresented: $showingSources) {
+            MovieSourcesView(groups: groups, selectedURL: selection?.playableURL, searching: searching) { url in
+                selectedMovieURL = url
+                showingSources = false
+            }
+            .task { await timeOutSearch() }
+        }
+        .task { await timeOutSearch() }
+    }
+
+    private func timeOutSearch() async {
+        guard !searchTimedOut else { return }
+        try? await Task.sleep(for: .seconds(12))
+        if !Task.isCancelled { searchTimedOut = true }
     }
 
     /// Live channel page: the same full-bleed cinematic backdrop as a movie, but stripped of VOD chrome —
@@ -208,83 +294,6 @@ struct DetailView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Theme.Palette.danger, in: Capsule())
             .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
-    }
-
-    /// Full-bleed backdrop with a canvas-blended gradient and the title / metadata / synopsis on the
-    /// lower band. The serif title is the editorial signature.
-    private func hero(_ m: CoreMetaItem, primaryEpisode: CoreVideo? = nil, primaryIsResume: Bool = false,
-                      primaryProgress: Double = 0,
-                      scrollToContent: @escaping () -> Void) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            AsyncImage(url: URL(string: m.background ?? m.poster ?? "")) { phase in
-                switch phase {
-                case .success(let img): img.resizable().aspectRatio(contentMode: .fill)
-                default: Theme.Palette.surface1
-                }
-            }
-            .frame(height: 560)
-            .frame(maxWidth: .infinity)
-            .clipped()
-            .overlay(LinearGradient(colors: [.clear, Theme.Palette.canvas.opacity(0.55), Theme.Palette.canvas],
-                                    startPoint: .top, endPoint: .bottom))
-            .overlay(LinearGradient(colors: [Theme.Palette.canvas.opacity(0.75), .clear],
-                                    startPoint: .leading, endPoint: .center))
-
-            VStack(alignment: .leading, spacing: Theme.Space.sm) {
-                TVTitleArt(title: m.name, logo: m.logo)
-                metaRow(m)
-                if let d = m.description, !d.isEmpty {
-                    Text(d)
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(3).lineSpacing(2)
-                        .frame(maxWidth: 1000, alignment: .leading)
-                }
-                // On-screen focusable anchor: grabs initial focus on push (so Back pops instead of
-                // exiting), and jumps to the episodes / sources below.
-                VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    HStack(spacing: Theme.Space.sm) {
-                        if let primaryEpisode {
-                            VStack(spacing: Theme.Space.xs) {
-                                NavigationLink {
-                                    CoreEpisodeStreams(meta: m, video: primaryEpisode,
-                                                       season: primaryEpisode.season ?? 0,
-                                                       episodes: seasonEpisodes(videos: m.videos ?? [], season: primaryEpisode.season ?? 0))
-                                } label: {
-                                    Label(primaryEpisodeLabel(primaryEpisode, isResume: primaryIsResume),
-                                          systemImage: "play.fill")
-                                }
-                                .primaryActionButton()
-                                if primaryIsResume, primaryProgress > 0.01 {
-                                    ProgressStripe(value: primaryProgress)
-                                        .padding(.horizontal, Theme.Space.sm)
-                                }
-                            }
-                            .fixedSize(horizontal: true, vertical: false)
-                        }
-                        if primaryEpisode == nil {
-                            Button(action: scrollToContent) {
-                                Label(type == "series" ? "Episodes" : "Watch",
-                                      systemImage: type == "series" ? "list.bullet" : "play.fill")
-                            }
-                            .primaryActionButton()
-                        } else {
-                            Button(action: scrollToContent) {
-                                Label("Episodes", systemImage: "list.bullet")
-                            }
-                            .actionChip()
-                        }
-                        LibraryChip()
-                        trailerChip(m)
-                        Spacer(minLength: 0)
-                    }
-                }
-                .padding(.top, Theme.Space.xs)
-            }
-            .padding(.horizontal, Theme.Space.screenEdge)
-            .padding(.bottom, Theme.Space.lg)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Trailer chip. Plays the meta's trailer as a one-off clip through the player (no torrent, no
@@ -676,6 +685,7 @@ struct CoreStreamList: View {
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var theme: ThemeManager
     @State private var sourceFilter: String? = nil
+    @State private var showDownloads = false
     @State private var showAllSources = false   // the full ranked list is revealed on demand (Watch-Now first)
     @State private var showQualityPicker = false   // level 1: pick a resolution tier
     @State private var qualityTier: String? = nil  // level 2: pick a flavor inside that tier
@@ -684,7 +694,7 @@ struct CoreStreamList: View {
     @AppStorage(PlaybackSettings.Key.directLinksOnly) private var directLinksOnly = false
 
     var body: some View {
-        let groups = StreamRanking.rankedGroups(displayGroups(core.streamGroups()))   // best source first within each add-on
+        let groups = StreamRanking.rankedGroups(filteredGroups(core.streamGroups(), directLinksOnly: directLinksOnly))   // best source first within each add-on
         let streamCount = groups.reduce(0) { $0 + $1.streams.count }
         let visible = groups.filter { sourceFilter == nil || $0.addon == sourceFilter }
         let addons = core.streamLoadProgress()                       // (loaded, total) stream add-ons
@@ -724,9 +734,13 @@ struct CoreStreamList: View {
                     .opacity(watchReady ? 1 : 0.55)
                     .contextMenu { resolutionMenu(groups) }
                     if best.isTorrent, let meta, !LiveTypes.contains(meta.type) {
-                        DownloadButton(stream: best, meta: meta).disabled(!watchReady)
+                        DownloadButton(stream: best, meta: meta) { showDownloads = true }
+                            .disabled(!watchReady)
                     }
 
+                    LibraryChip()
+                }
+                HStack(spacing: Theme.Space.md) {
                     // The visible quality dropdown, two levels: resolution tier first (4K / 1080p /
                     // 720p / Others), then the flavors inside it (Dolby Vision · Remux, HDR · Atmos, …).
                     Button { showQualityPicker = true } label: {
@@ -761,8 +775,6 @@ struct CoreStreamList: View {
                               systemImage: showAllSources ? "chevron.up" : "list.bullet")
                     }
                     .actionChip(selected: showAllSources)
-
-                    LibraryChip()
                 }
                 if loadingAddons && addons.total > 0 {
                     Text("Still finding more · \(addons.loaded)/\(addons.total) add-ons")
@@ -803,6 +815,7 @@ struct CoreStreamList: View {
         // (just two buttons + a status line, no full-width row yet) collapsed to button-width and an
         // enclosing ScrollView centered it — the "black bar with two buttons in the middle" bug.
         .frame(maxWidth: .infinity, alignment: .leading)
+        .navigationDestination(isPresented: $showDownloads) { DownloadsView() }
         .task {
             try? await Task.sleep(for: .seconds(12))
             settleTimedOut = true
@@ -816,25 +829,8 @@ struct CoreStreamList: View {
         }
     }
 
-    private func displayGroups(_ groups: [CoreStreamSourceGroup]) -> [CoreStreamSourceGroup] {
-        guard directLinksOnly else { return groups }
-        return groups.compactMap { group in
-            let streams = group.streams.filter { !$0.isTorrent }
-            guard !streams.isEmpty else { return nil }
-            return CoreStreamSourceGroup(id: group.id, addon: group.addon, streams: streams)
-        }
-    }
-
-    /// Play a stream by handing a request to the root, which swaps the whole shell out for the player
-    /// (the only reliable tvOS focus isolation — see RootView). Wires the engine + prepares torrents first.
     private func play(_ stream: CoreStream) {
-        guard let url = stream.playableURL else { return }
-        core.loadEnginePlayer(for: stream)
-        prepareTorrent(stream)
-        presenter.request = PlaybackRequest(url: url, title: title, meta: meta, episodes: episodes,
-                                            sourceHint: StreamRanking.signature(stream), torrent: stream.isTorrent,
-                                            bingeGroup: stream.behaviorHints?.bingeGroup,
-                                            headers: stream.requestHeaders)
+        presenter.playSource(stream, title: title, meta: meta, episodes: episodes, core: core)
     }
 
     private func filterBar(_ groups: [CoreStreamSourceGroup], total: Int) -> some View {
@@ -857,7 +853,7 @@ struct CoreStreamList: View {
                 Button { play(stream) } label: { streamLabel(addon, stream, enabled: true) }
                     .buttonStyle(RowFocusStyle())
                 if stream.isTorrent, let meta = meta, !LiveTypes.contains(meta.type) {
-                    DownloadButton(stream: stream, meta: meta)
+                    DownloadButton(stream: stream, meta: meta) { showDownloads = true }
                 }
             }
         } else {
@@ -898,6 +894,29 @@ struct CoreStreamList: View {
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(Theme.Palette.surface3, in: Capsule())
             .foregroundStyle(Theme.Palette.textSecondary)
+    }
+}
+
+private func filteredGroups(_ groups: [CoreStreamSourceGroup], directLinksOnly: Bool) -> [CoreStreamSourceGroup] {
+        guard directLinksOnly else { return groups }
+        return groups.compactMap { group in
+            let streams = group.streams.filter { !$0.isTorrent }
+            guard !streams.isEmpty else { return nil }
+            return CoreStreamSourceGroup(id: group.id, addon: group.addon, streams: streams)
+        }
+    }
+
+private extension PlayerPresenter {
+    /// Play a stream by handing a request to the root, which swaps the whole shell out for the player
+    /// (the only reliable tvOS focus isolation — see RootView). Wires the engine + prepares torrents first.
+    func playSource(_ stream: CoreStream, title: String, meta: PlaybackMeta?, episodes: [CoreVideo], core: CoreBridge) {
+        guard let url = stream.playableURL else { return }
+        core.loadEnginePlayer(for: stream)
+        prepareTorrent(stream)
+        request = PlaybackRequest(url: url, title: title, meta: meta, episodes: episodes,
+                                            sourceHint: StreamRanking.signature(stream), torrent: stream.isTorrent,
+                                            bingeGroup: stream.behaviorHints?.bingeGroup,
+                                            headers: stream.requestHeaders)
     }
 
     /// Torrents: ask the embedded server to start fetching peers before playback. No-op for url/debrid.
@@ -942,5 +961,55 @@ struct LibraryChip: View {
                   systemImage: saved ? "bookmark.fill" : "bookmark")
         }
         .actionChip(selected: saved)
+    }
+}
+
+private struct MovieSourcesView: View {
+    let groups: [CoreStreamSourceGroup]
+    let selectedURL: URL?
+    let searching: Bool
+    let choose: (URL) -> Void
+    @State private var filter: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
+                Text("Sources").screenTitleStyle()
+                if groups.isEmpty {
+                    Text(searching ? "Finding sources…" : "No sources available. Check your add-ons and source filters.")
+                        .font(Theme.Typography.body).focusable()
+                }
+                if groups.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Theme.Space.sm) {
+                            Button("All") { filter = nil }.actionChip(selected: filter == nil)
+                            ForEach(groups) { group in
+                                Button(group.addon) { filter = group.id }.actionChip(selected: filter == group.id)
+                            }
+                        }.padding(Theme.Space.sm)
+                    }
+                }
+                ForEach(groups.filter { filter == nil || $0.id == filter }) { group in
+                    Text(group.addon).sectionTitleStyle()
+                    ForEach(Array(group.streams.enumerated()), id: \.offset) { _, stream in
+                        let selected = selectedURL != nil && stream.playableURL == selectedURL
+                        Button {
+                            if let url = stream.playableURL { choose(url) }
+                        } label: {
+                            MovieSourceLabel(stream: stream, selected: selected)
+                        }
+                        .buttonStyle(RowFocusStyle())
+                        .disabled(stream.playableURL == nil)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+            .padding(Theme.Space.screenEdge)
+        }
+        .background(Theme.Palette.canvas.ignoresSafeArea())
+        .tvMenuPopsScreen()
+        .onChange(of: groups.map(\.id)) { ids in
+            if let filter, !ids.contains(filter) { self.filter = nil }
+        }
     }
 }

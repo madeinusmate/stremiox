@@ -31,6 +31,22 @@ struct DiscoveryChecks {
         precondition(ids() == ["2"])
         precondition(DiscoveryFilters.Era.recent.includes(2022, current: 2026))
         precondition(!DiscoveryFilters.Era.recent.includes(2021, current: 2026))
-        print("Discovery checks passed")
+        let library = try JSONDecoder().decode(CoreLibrarySelectable.self, from: Data("""
+        {
+          "types": [
+            {"type":null,"selected":false,"request":{"type":null,"sort":"name","page":1}},
+            {"type":"movie","selected":true,"request":{"type":"movie","sort":"name","page":1}}
+          ],
+          "sorts": [
+            {"sort":"name","selected":true,"request":{"type":"movie","sort":"name","page":1}},
+            {"sort":"lastwatched","selected":false,"request":{"type":"movie","sort":"lastwatched","page":1}}
+          ]
+        }
+        """.utf8))
+        precondition(library.types.first(where: \.selected)?.label == "Movie")
+        precondition(library.sorts.first(where: \.selected)?.label == "Name A–Z")
+        precondition(library.types[0].label == "All" && library.types[0].request.sort == "name")
+        precondition(library.sorts[1].label == "Recent" && library.sorts[1].request.type == "movie")
+        print("Discovery and Library checks passed")
     }
 }

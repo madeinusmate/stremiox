@@ -202,7 +202,7 @@ enum TabBarHealer {
                 let containerY = container?.frame.origin.y ?? .nan
                 if #available(tvOS 18.0, *) {
                     log.info("heal(\(reason, privacy: .public)): containerY=\(containerY, privacy: .public) barHidden=\(bar.isHidden) controllerHidden=\(tabs.isTabBarHidden)")
-                    if tabs.isTabBarHidden {
+                    if tabs.isTabBarHidden && !TabBarVisibility.pushedScreenHidesBar {
                         tabs.setTabBarHidden(false, animated: false)
                         log.info("heal: setTabBarHidden(false) applied")
                     }
@@ -220,6 +220,36 @@ enum TabBarHealer {
             }
         }
         log.info("heal(\(reason, privacy: .public)): no tab bar controller found")
+    }
+
+    private static func firstTabBarController(under controller: UIViewController?) -> UITabBarController? {
+        guard let controller else { return nil }
+        if let tabs = controller as? UITabBarController { return tabs }
+        for child in controller.children {
+            if let tabs = firstTabBarController(under: child) { return tabs }
+        }
+        return firstTabBarController(under: controller.presentedViewController)
+    }
+}
+
+/// Pushed pages hide the tab bar so Menu returns to the previous screen. While the
+/// bar is focused, tvOS treats Menu as "leave the app" and jumps to the Apple TV home.
+enum TabBarVisibility {
+    static var pushedScreenHidesBar = false
+
+    static func setHidden(_ hidden: Bool) {
+        pushedScreenHidesBar = hidden
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows {
+                guard let tabs = firstTabBarController(under: window.rootViewController) else { continue }
+                if #available(tvOS 18.0, *) {
+                    tabs.setTabBarHidden(hidden, animated: false)
+                } else {
+                    tabs.tabBar.isHidden = hidden
+                }
+                return
+            }
+        }
     }
 
     private static func firstTabBarController(under controller: UIViewController?) -> UITabBarController? {

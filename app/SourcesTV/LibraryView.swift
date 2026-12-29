@@ -7,74 +7,65 @@ struct LibraryView: View {
     @EnvironmentObject private var theme: ThemeManager
     @EnvironmentObject private var account: StremioAccount
     @StateObject private var focusModel = FocusedItemModel()
-    private let columns = Array(repeating: GridItem(.fixed(kPosterWidth), spacing: Theme.Space.lg), count: 6)
+
+    private var items: [CoreCWItem] { core.library?.catalog ?? [] }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                // The living backdrop: art owns the screen, details pinned above the strip. The
-                // title, filters, and grid all live in the bottom strip and tuck under the hero.
-                BrowseHeroBackdrop(model: focusModel, detailsBottom: 520)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Space.md) {
-                        Text("Library").screenTitleStyle().padding(.horizontal, Theme.Space.screenEdge)
-                        DownloadsLink().padding(.horizontal, Theme.Space.screenEdge)
+            ZStack(alignment: .bottom) {
+                Theme.Palette.canvas.ignoresSafeArea()
+                if !items.isEmpty {
+                    BrowseHeroBackdrop(model: focusModel, detailsBottom: 540)
+                }
+                VStack(spacing: Theme.Space.md) {
+                    HStack(spacing: Theme.Space.md) {
                         if let library = core.library {
-                            filters(library.selectable)
-                            if library.catalog.isEmpty {
-                                hint("Your library is empty. Add titles to your library in Stremio and they will show up here.")
-                            } else {
-                                grid(library.catalog)
-                            }
-                        } else if account.isSignedIn {
-                            BigSpinner()
-                                .padding(Theme.Space.xxl).frame(maxWidth: .infinity)
-                        } else {
+                            LibraryFilters(options: library.selectable)
+                        }
+                        Spacer()
+                        NavigationLink { DownloadsView() } label: {
+                            Label("Downloads", systemImage: "arrow.down.circle")
+                        }
+                        .actionChip()
+                    }
+                    .padding(.horizontal, Theme.Space.screenEdge)
+                    .focusSection()
+
+                    Group {
+                        if !items.isEmpty {
+                            ScrollView { grid(items) }
+                                .id(core.library?.selectable.sorts.first(where: \.selected)?.request)
+                        } else if !account.isSignedIn {
                             CoreEmptyState.signedOut
+                        } else if let library = core.library {
+                            if let type = library.selectable.types.first(where: { $0.selected && $0.type != nil }) {
+                                CoreEmptyState(systemImage: "line.3.horizontal.decrease.circle",
+                                               title: "No matches for “\(type.label)”",
+                                               message: "Choose All to see every saved title.")
+                            } else {
+                                CoreEmptyState(systemImage: "books.vertical", title: "No saved titles",
+                                               message: "Save titles from Discover to see them here.")
+                            }
+                        } else {
+                            BigSpinner().frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    .padding(.top, Theme.Space.sm)
-                    .padding(.bottom, Theme.Space.xl)
+                    .frame(height: items.isEmpty && !account.isSignedIn ? nil : 390)
                 }
-                .heroBottomStrip()
+                .padding(.top, Theme.Space.lg)
             }
-            .background(Theme.Palette.canvas.ignoresSafeArea())
         }
-        // Reload while empty: the library syncs from the API asynchronously after sign-in, so the
-        // first load can land before ctx.library is populated. Revisiting the tab refills it.
-        .onAppear { if core.library?.catalog.isEmpty != false { core.loadLibrary() }; seed() }
-        .onChange(of: core.library?.catalog.first?.id) { seed() }
-    }
-
-    private func seed() {
-        focusModel.seedIfEmpty(core.library?.catalog.first?.focusedHero)
-    }
-
-    private func filters(_ selectable: CoreLibrarySelectable) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Space.sm) {
-                    ForEach(selectable.types) { type in
-                        Button { core.selectLibrary(type.request) } label: { Text(type.label) }
-                            .actionChip(selected: type.selected)
-                    }
-                }
-                .padding(.horizontal, Theme.Space.screenEdge).padding(.vertical, Theme.Space.xs / 2)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Space.sm) {
-                    ForEach(selectable.sorts) { sort in
-                        Button { core.selectLibrary(sort.request) } label: { Text(sort.label) }
-                            .actionChip(selected: sort.selected)
-                    }
-                }
-                .padding(.horizontal, Theme.Space.screenEdge).padding(.vertical, Theme.Space.xs / 2)
-            }
+        .onAppear {
+            if core.library?.selectable.sorts.contains(where: \.selected) != true { core.loadLibrary() }
+            focusModel.seedIfEmpty(items.first?.focusedHero)
+        }
+        .onChange(of: items.first?.id) {
+            if let first = items.first { focusModel.focus(first.focusedHero) }
         }
     }
 
     private func grid(_ items: [CoreCWItem]) -> some View {
-        LazyVGrid(columns: columns, spacing: Theme.Space.xl) {
+        LazyVGrid(columns: browsePosterColumns, spacing: Theme.Space.xl) {
             ForEach(items) { item in
                 PosterCard(title: item.name, poster: item.poster, type: item.type, id: item.id,
                            progress: item.progress > 0 ? item.progress : nil, menu: .library,
@@ -82,14 +73,5 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, Theme.Space.screenEdge).padding(.top, Theme.Space.sm)
-    }
-
-    private func hint(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.Typography.body)
-            .foregroundStyle(Theme.Palette.textSecondary)
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, Theme.Space.screenEdge)
-            .padding(.top, Theme.Space.lg)
     }
 }

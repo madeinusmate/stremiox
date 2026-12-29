@@ -42,6 +42,7 @@ struct SearchView: View {
         }
         .onSubmit(of: .search) {
             searchTask?.cancel()
+            searchDebouncePending = false
             core.suggestSearch(query)
             searchNow(query)
         }
@@ -51,7 +52,14 @@ struct SearchView: View {
     }
 
     @ViewBuilder private var resultGrid: some View {
-        if !hasSearchQuery || core.searchResults.isEmpty {
+        if !hasSearchQuery {
+            if let row = core.boardRows.first(where: { $0.type == "movie" && !$0.items.isEmpty }) {
+                resultRow(title: row.title, items: Array(row.items.prefix(15)))
+            } else {
+                CoreEmptyState(systemImage: "magnifyingglass", title: "Find a title",
+                               message: "Search movies and series across your add-ons.")
+            }
+        } else if core.searchResults.isEmpty {
             emptyState
         } else {
             VStack(alignment: .leading, spacing: Theme.Space.xl) {
@@ -68,7 +76,7 @@ struct SearchView: View {
                 ProgressView()
                     .tint(Theme.Palette.accent)
             }
-            Text(emptyText)
+            Text(isWaitingForCurrentQuery ? "Searching…" : "No matches for “\(query)”.")
         }
         .font(Theme.Typography.body)
         .foregroundStyle(Theme.Palette.textTertiary)
@@ -100,13 +108,6 @@ struct SearchView: View {
             ("Series", series),
             ("Other", other),
         ].filter { !$0.items.isEmpty }
-    }
-
-    private var emptyText: String {
-        if isWaitingForCurrentQuery { return "Searching..." }
-        return query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "Start typing to search across everything your add-ons cover."
-            : "No matches for \"\(query)\"."
     }
 
     private var isWaitingForCurrentQuery: Bool {

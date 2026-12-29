@@ -18,9 +18,10 @@ use stremio_core::models::{
 };
 use stremio_core::runtime::Effects;
 use stremio_core::types::{
-    events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
-    profile::Profile, resource::MetaItemPreview, search_history::SearchHistoryBucket,
-    server_urls::ServerUrlsBucket, streams::StreamsBucket,
+    content_settings::ContentSettingsBucket, events::DismissedEventsBucket, library::LibraryBucket,
+    notifications::NotificationsBucket, profile::Profile, resource::MetaItemPreview,
+    search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket,
+    stream_presets::StreamPresetsBucket, streams::StreamsBucket,
 };
 use stremio_core::Model;
 
@@ -50,6 +51,8 @@ impl TvosModel {
         profile: Profile,
         library: LibraryBucket,
         streams: StreamsBucket,
+        content_settings: ContentSettingsBucket,
+        stream_presets: StreamPresetsBucket,
         streaming_server_urls: ServerUrlsBucket,
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
@@ -68,6 +71,8 @@ impl TvosModel {
                 profile,
                 library,
                 streams,
+                content_settings,
+                stream_presets,
                 streaming_server_urls,
                 notifications,
                 search_history,

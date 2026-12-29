@@ -24,6 +24,7 @@ use serde_json::Deserializer;
 use stremio_core::models::ctx::Ctx;
 use stremio_core::models::streaming_server::StreamingServer;
 use stremio_core::runtime::{Env, EnvError, EnvFuture, EnvFutureExt, TryEnvFuture};
+use stremio_core::types::remote_config::ClientInfo;
 
 /// Host-provided root for persisted buckets (`{dir}/{key}.json`). Set once in `stremiox_core_init`.
 static STORAGE_DIR: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(Default::default);
@@ -177,6 +178,26 @@ impl Env for TvosEnv {
 
     fn flush_analytics() -> EnvFuture<'static, ()> {
         future::ready(()).boxed_env()
+    }
+
+    fn client_info() -> ClientInfo {
+        let (platform, os) = if cfg!(target_os = "tvos") {
+            ("tvos", "tvos")
+        } else if cfg!(target_os = "ios") {
+            ("ios", "ios")
+        } else if cfg!(target_os = "macos") {
+            ("desktop", "macos")
+        } else {
+            ("unknown", "unknown")
+        };
+        ClientInfo {
+            platform: platform.to_owned(),
+            os: Some(os.to_owned()),
+            app_version: Some("0.3.0".to_owned()),
+            shell_version: None,
+            installation_id: None,
+            notification_templates: vec![],
+        }
     }
 
     fn analytics_context(_ctx: &Ctx, _streaming_server: &StreamingServer, _path: &str) -> serde_json::Value {

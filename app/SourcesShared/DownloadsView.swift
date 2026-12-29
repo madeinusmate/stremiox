@@ -3,22 +3,24 @@ import SwiftUI
 struct DownloadButton: View {
     let stream: CoreStream
     let meta: PlaybackMeta
+    var inToolbar = false
     @ObservedObject private var store = OfflineStore.shared
 
     var body: some View {
         let item = store.item(for: meta)
         let retry = item?.failure != nil
-        Button {
+        let button = Button {
             store.start(stream, meta: meta)
         } label: {
             Image(systemName: retry ? "arrow.clockwise.circle" : item == nil ? "arrow.down.circle" :
                     item?.ready == true ? "checkmark.circle.fill" : "clock.arrow.circlepath")
                 .font(.title2)
         }
-        .actionChip()
         .disabled(item != nil && !retry)
         .accessibilityLabel(retry ? "Retry download" : item?.status ?? "Download for offline viewing")
         .help(retry ? "Retry download" : item?.status ?? "Download")
+
+        if inToolbar { button } else { button.actionChip() }
     }
 }
 

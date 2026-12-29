@@ -40,6 +40,17 @@ struct iOSSettingsView: View {
     @AppStorage(PerformanceMode.overrideKey) private var perfMode = "auto"
     @AppStorage(AudioOutputMode.key) private var audioOutput = AudioOutputMode.auto.rawValue
 
+    private func preference<Content: View>(_ title: String, _ icon: String,
+                                           @ViewBuilder content: @escaping () -> Content) -> some View {
+        NavigationLink {
+            Form { content().listRowBackground(Theme.Palette.surface1) }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .background(Theme.Palette.canvas.ignoresSafeArea())
+                .navigationTitle(title)
+        } label: { Label(title, systemImage: icon) }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -50,14 +61,17 @@ struct iOSSettingsView: View {
                 // (and identical on iPadOS, which shares this view).
                 profilesSection.listRowBackground(Theme.Palette.surface1)
                 accountSection.listRowBackground(Theme.Palette.surface1)
-                playbackSection.listRowBackground(Theme.Palette.surface1)
-                streamsSection.listRowBackground(Theme.Palette.surface1)
-                serverSection.listRowBackground(Theme.Palette.surface1)
-                appearanceSection.listRowBackground(Theme.Palette.surface1)
-                audioSubtitleSection.listRowBackground(Theme.Palette.surface1)
-                subtitleSection.listRowBackground(Theme.Palette.surface1)
-                aboutSection.listRowBackground(Theme.Palette.surface1)
-                engineSection.listRowBackground(Theme.Palette.surface1)
+                Section("Content") {
+                    DownloadsLink()
+                    NavigationLink { AddonsView() } label: { Label("Add-ons", systemImage: "puzzlepiece.extension.fill") }
+                }.listRowBackground(Theme.Palette.surface1)
+                Section("Preferences") {
+                    preference("Playback", "play.rectangle.fill") { playbackSection }
+                    preference("Sources & Server", "network") { streamsSection; serverSection }
+                    preference("Audio & Subtitles", "captions.bubble.fill") { audioSubtitleSection; subtitleSection }
+                    preference("Appearance", "paintpalette.fill") { appearanceSection }
+                    preference("About", "info.circle.fill") { aboutSection; engineSection }
+                }.listRowBackground(Theme.Palette.surface1)
             }
             // Grouped form style renders proper inset section cards + headers and a centered column
             // on macOS (the default macOS form style is the ugly full-width label-left layout). On the
@@ -131,21 +145,21 @@ struct iOSSettingsView: View {
                                 if profile.hasPin { Image(systemName: "lock.fill") }
                             }
                         }
-                        .buttonStyle(ChipButtonStyle(selected: profile.id == profiles.activeID))
+                        .actionChip(selected: profile.id == profiles.activeID)
                     }
                     Button {
                         editingProfile = UserProfile(name: "", avatar: "🎬", accentID: theme.accentID)
                     } label: {
                         Label("Add Profile", systemImage: "plus")
                     }
-                    .buttonStyle(ChipButtonStyle())
+                    .actionChip()
                     if profiles.profiles.count > 1 {
                         Button {
                             profiles.pickedThisLaunch = false   // re-presents the launch picker
                         } label: {
                             Label("Switch Profile", systemImage: "person.2.fill")
                         }
-                        .buttonStyle(ChipButtonStyle())
+                        .actionChip()
                     }
                 }
                 .padding(.vertical, 2)
@@ -546,6 +560,7 @@ struct iOSSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            LabeledContent("App", value: AppSupport.displayName)
             LabeledContent("Version", value: appVersion)
             LabeledContent("Player", value: "libmpv · MPVKit")
         }

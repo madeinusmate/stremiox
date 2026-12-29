@@ -219,7 +219,7 @@ struct PlayerScreen: View {
                         Button { leavePlayback() } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                                .padding(12).background(.black.opacity(0.55), in: Circle())
+                                .frame(width: 44, height: 44).controlGlass(in: Circle())
                         }
                         .buttonStyle(.plain)
                         .keyboardShortcut(.cancelAction)   // ⌘. / Esc on macOS
@@ -247,6 +247,15 @@ struct PlayerScreen: View {
         .persistentSystemOverlays(.hidden)
         #endif
         .tint(Theme.Palette.accent)
+        .task(id: panel == .info ? curURL ?? url : nil) {
+            while panel == .info, !Task.isCancelled {
+                let network = await NetworkStats.rows(for: curURL ?? url, cacheSpeed: coordinator.player?.cacheSpeed)
+                guard !Task.isCancelled, panel == .info else { return }
+                infoRows = network + (coordinator.player?.playbackStats() ?? [])
+                panelRows = rows(for: .info)
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
         .onAppear {
             curURL = url; curHeaders = headers; curIsTorrent = recordIsTorrent
             scheduleHide(); startLoadTimeout()
@@ -256,10 +265,14 @@ struct PlayerScreen: View {
             // macOS has no idle-timer API; hold a display-sleep assertion so the Mac doesn't dim/sleep
             // mid-movie (the iOS/tvOS keep-awake parity that was missing on Mac).
             macSleepActivity = ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled,
-                                                                     reason: "StremioX video playback")
+                                                                     reason: "iStremio video playback")
             #endif
         }
+        .onChange(of: curURL) { _ in
+            OfflineStore.shared.playingHash = NetworkStats.hash(for: curURL ?? url)
+        }
         .onDisappear {
+            OfflineStore.shared.playingHash = nil
             hideTask?.cancel(); loadTimeout?.cancel(); autoRetryTask?.cancel()
             stallWatchdog?.cancel(); recoveryDeadline?.cancel(); skipFetchTask?.cancel()
             refreshTask?.cancel()
@@ -369,6 +382,7 @@ struct PlayerScreen: View {
                 handleLoadFailure((data as? String) ?? "")
             }
         case MPVProperty.endFileEof:
+            if url.isFileURL { onProgress(duration, duration) }
             // Mark watched if the 90% tick didn't already (short clips), then advance or finish.
             if !markedWatched, !isLive, let m = recordMeta { markedWatched = true; core.markPlaybackWatched(m) }
             if hasNext {
@@ -400,7 +414,7 @@ struct PlayerScreen: View {
     /// launched with (a proxied loopback URL is rebuilt from these on resume), not the internal
     /// `initialPlayback` rewrite. No-op for ad-hoc plays with no `recordMeta` (e.g. paste-a-link).
     private func recordLastStream() {
-        guard !isLive else { return }   // live has no resumable position → don't seed CW direct-resume
+        guard !isLive, !url.isFileURL else { return }   // live has no resumable position → don't seed CW direct-resume
         guard let m = recordMeta else { return }
         LastStreamStore.record(libraryId: m.libraryId, entry: .init(
             videoId: m.videoId, url: (curURL ?? url).absoluteString, title: title,
@@ -656,6 +670,7 @@ struct PlayerScreen: View {
     /// The best playable stream not yet tried for this title / episode, honouring the user's source
     /// ordering + continuity / binge hints. Returns nil when nothing untried remains.
     private func nextUntriedStream() -> CoreStream? {
+        guard !url.isFileURL else { return nil }
         let remaining = core.streamGroups().map { group in
             CoreStreamSourceGroup(id: group.id, addon: group.addon, streams: group.streams.filter { s in
                 guard let u = s.playableURL else { return false }
@@ -734,7 +749,7 @@ struct PlayerScreen: View {
                     Button { retryLoad() } label: { Label("Retry", systemImage: "arrow.clockwise").padding(6) }
                     Button { leavePlayback() } label: { Label("Back", systemImage: "chevron.left").padding(6) }
                 }
-                .buttonStyle(.borderedProminent).tint(Theme.Palette.accent).foregroundStyle(.white).padding(.top, 6)
+                .primaryActionButton().padding(.top, 6)
             }
             .padding(40)
         }
@@ -796,9 +811,16 @@ struct PlayerScreen: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 12) {
+        ViewThatFits(in: .horizontal) {
+            playerHeader(showTitle: true)
+            playerHeader(showTitle: false)
+        }
+    }
+
+    private func playerHeader(showTitle: Bool) -> some View {
+        HStack(spacing: showTitle ? 10 : 2) {
             iconButton("chevron.down", label: "Close player") { leavePlayback() }
-            if !title.isEmpty {
+            if showTitle && !title.isEmpty {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.headline.weight(.semibold)).foregroundStyle(.white)
                         .lineLimit(1).shadow(radius: 3)
@@ -809,6 +831,7 @@ struct PlayerScreen: View {
                 }
             }
             Spacer()
+            iconButton("chart.bar", label: "Network and playback info") { openPanel(.info) }
             if hasNext {
                 iconButton("forward.end.fill", label: "Next episode") {
                     if duration > 0 { onProgress(currentTime, duration) }   // flush before advancing
@@ -835,16 +858,18 @@ struct PlayerScreen: View {
                 }
             }
             iconButton("gearshape", label: "Player settings") { openPanel(.playerSettings) }   // decoder toggle + playback info (tvOS parity #22)
-            iconButton("arrow.up.forward.app", label: "Play in another app") {       // hand off to Infuse / VLC / Share
-                hideTask?.cancel()
-                showExternalChooser = true
+            if !url.isFileURL {
+                iconButton("arrow.up.forward.app", label: "Play in another app") {
+                    hideTask?.cancel()
+                    showExternalChooser = true
+                }
             }
         }
         .padding(.horizontal).padding(.top, 8)
     }
 
     private var centerTransport: some View {
-        HStack(spacing: 44) {
+        HStack(spacing: 28) {
             // Skip back 10s (hidden for live — no fixed timeline to seek within).
             if !isLive {
                 seekButton("gobackward.10", by: -10)
@@ -852,7 +877,7 @@ struct PlayerScreen: View {
             Button { coordinator.player?.togglePause(); scheduleHide() } label: {
                 Image(systemName: isPaused ? "play.fill" : "pause.fill")
                     .font(.system(size: 50)).foregroundStyle(.white).shadow(radius: 8)
-                    .frame(width: 100, height: 100)
+                    .frame(width: 100, height: 100).controlGlass(in: Circle())
             }
             .accessibilityLabel(isPaused ? "Play" : "Pause")
             if !isLive {
@@ -870,7 +895,7 @@ struct PlayerScreen: View {
             scheduleHide()
         } label: {
             Image(systemName: icon).font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(.white).shadow(radius: 4).frame(width: 60, height: 60)
+                .foregroundStyle(.white).shadow(radius: 4).frame(width: 60, height: 60).controlGlass(in: Circle())
         }
         .accessibilityLabel(delta < 0 ? "Skip back 10 seconds" : "Skip forward 10 seconds")
     }
@@ -903,24 +928,13 @@ struct PlayerScreen: View {
                 }
             }
 
-            HStack(spacing: 0) {
-                controlButton("speedometer", speed == 1.0 ? "Speed" : speedLabel(speed)) { openPanel(.speed) }
-                Spacer()
-                controlButton("captions.bubble", "Subtitles") { openPanel(.subtitles) }
-                if !audioTracks.isEmpty {   // parity with tvOS: open the Audio panel for ANY track, not only when >1
-                    Spacer()
-                    controlButton("waveform", "Audio") { openPanel(.audio) }
-                }
-                Spacer()
-                controlButton("aspectratio", "Aspect") { openPanel(.video) }
-                if hasAlternateSources {
-                    Spacer()
-                    controlButton("rectangle.stack", "Sources") { openPanel(.sources) }
-                }
+            ViewThatFits(in: .horizontal) {
+                trackControls(labels: true)
+                trackControls(labels: false)
             }
             .padding(.horizontal, 8)
         }
-        .padding(.horizontal).padding(.bottom, 22)
+        .padding(.horizontal).padding(.bottom, 6)
     }
 
     /// The Live position indicator shown in place of the scrubber: a pulsing red dot + "LIVE", and a
@@ -940,21 +954,43 @@ struct PlayerScreen: View {
         }
     }
 
-    private func controlButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+    private func trackControls(labels: Bool) -> some View {
+        HStack(spacing: 0) {
+            controlButton(labels, "speedometer", speed == 1.0 ? "Speed" : speedLabel(speed)) { openPanel(.speed) }
+            Spacer()
+            controlButton(labels, "captions.bubble", "Subtitles") { openPanel(.subtitles) }
+            if !audioTracks.isEmpty {   // parity with tvOS: open the Audio panel for ANY track, not only when >1
+                Spacer()
+                controlButton(labels, "waveform", "Audio") { openPanel(.audio) }
+            }
+            Spacer()
+            controlButton(labels, "aspectratio", "Aspect") { openPanel(.video) }
+            if hasAlternateSources {
+                Spacer()
+                controlButton(labels, "rectangle.stack", "Sources") { openPanel(.sources) }
+            }
+        }
+    }
+
+    private func controlButton(_ labels: Bool, _ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 7) {
-                Image(systemName: icon).font(.system(size: 15, weight: .semibold))
-                Text(title).font(.subheadline.weight(.medium))
+                Image(systemName: icon).font(.system(size: labels ? 15 : 19, weight: .semibold))
+                if labels { Text(title).font(.subheadline.weight(.medium)).fixedSize() }
             }
+            .padding(.horizontal, labels ? 12 : 0)
+            .frame(minWidth: 44, minHeight: 44)
+            .controlGlass(in: Capsule())
+            .contentShape(Rectangle())
             .foregroundStyle(.white)
-        }
+        }.accessibilityLabel(title)
     }
 
     private func iconButton(_ systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName).font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white).padding(11).background(.black.opacity(0.35), in: Circle())
-                .frame(width: 44, height: 44).contentShape(Circle())   // min 44pt tap target (#30)
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44).controlGlass(in: Circle()).contentShape(Circle())   // min 44pt tap target (#30)
         }
         .accessibilityLabel(label)
     }
@@ -975,10 +1011,8 @@ struct PlayerScreen: View {
                         Image(systemName: "forward.fill")
                         Text(segment.label).fontWeight(.semibold)
                     }
-                    .padding(.horizontal, 22).padding(.vertical, 12)
-                    .foregroundStyle(Theme.Palette.onAccent)
-                    .background(Capsule().fill(Theme.Palette.accent))
                 }
+                .primaryActionButton()
                 .padding(.trailing, 28).padding(.bottom, 40)
             }
         }
@@ -1044,8 +1078,8 @@ struct PlayerScreen: View {
                     Spacer()
                     Button { close() } label: {
                         Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.7)).padding(7).background(.white.opacity(0.12), in: Circle())
-                            .frame(width: 44, height: 44).contentShape(Circle())   // min 44pt tap target (#30)
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44).controlGlass(in: Circle()).contentShape(Circle())   // min 44pt tap target (#30)
                     }
                     .accessibilityLabel("Close panel")
                 }
@@ -1207,7 +1241,7 @@ struct PlayerScreen: View {
 
     /// True when more than one playable source is loaded for the current title / episode.
     private var hasAlternateSources: Bool {
-        core.streamGroups().reduce(0) { $0 + $1.streams.filter { $0.playableURL != nil }.count } > 1
+        !url.isFileURL && core.streamGroups().reduce(0) { $0 + $1.streams.filter { $0.playableURL != nil }.count } > 1
     }
 
     /// Up to a capped number of loaded sources, grouped by add-on in their existing priority order, so

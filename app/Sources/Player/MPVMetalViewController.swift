@@ -151,7 +151,7 @@ final class MPVMetalViewController: PlatformViewController {
         setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown }
     #endif
 
     /// tvOS and iOS default the audio session to `soloAmbient`, which does not reliably route to
@@ -484,7 +484,7 @@ final class MPVMetalViewController: PlatformViewController {
         headers: [String: String]? = nil,
         live: Bool = false
     ) {
-        var args = [url.absoluteString]
+        var args = [url.isFileURL ? url.path : url.absoluteString]
         var options = [String]()
 
         args.append("replace")
@@ -514,7 +514,7 @@ final class MPVMetalViewController: PlatformViewController {
         // 161 -> 499 MB and still rising) until tvOS jetsam-killed the app -- the "server died" with the
         // torrent still playing. So a LOCAL (torrent) stream gets a small read-ahead; a remote debrid or
         // direct CDN keeps the full buffer for network resilience. Set per file at runtime.
-        let isLocalStream = url.host == "127.0.0.1" || url.host == "localhost"
+        let isLocalStream = url.isFileURL || url.host == "127.0.0.1" || url.host == "localhost"
             || (url.host?.hasSuffix("strem.io") ?? false)
         configureLiveMode(live)
         let readAhead: String
@@ -761,6 +761,12 @@ final class MPVMetalViewController: PlatformViewController {
     }
 
     /// Live numbers for the player's "Playback info" overlay.
+    var cacheSpeed: Double? {
+        guard mpv != nil else { return nil }
+        var value: Double = 0
+        return mpv_get_property(mpv, "cache-speed", MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
+    }
+
     func playbackStats() -> [(String, String)] {
         guard mpv != nil else { return [] }
         var rows: [(String, String)] = []

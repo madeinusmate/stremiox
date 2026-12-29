@@ -12,7 +12,7 @@ import Security
 /// used and nothing is mirrored to UserDefaults.
 ///
 /// On macOS the app is ad-hoc signed (no Developer ID), so every `SecItem` access against the LOGIN
-/// keychain pops the "StremioX wants to use confidential information stored in '…' in your keychain"
+/// keychain pops the "iStremio wants to use confidential information stored in '…' in your keychain"
 /// password prompt — the item's ACL can never match a stable signing identity. To avoid that prompt
 /// entirely, macOS stores the SAME accounts in an owner-only file under Application Support instead of
 /// the system keychain. The public API is identical across platforms, so no caller changes.
@@ -20,13 +20,11 @@ enum Keychain {
 #if os(macOS)
     // MARK: macOS — file-backed store (no system keychain, no password prompt)
 
-    /// `~/Library/Application Support/StremioX/credentials.plist`, a `[String: String]` map keyed by
+    /// `~/Library/Application Support/iStremio/credentials.plist`, a `[String: String]` map keyed by
     /// the same account names the Keychain path uses (e.g. "stremiox.authKey",
     /// "stremiox.authKey.<profileID>"). Owner-only: dir 0700, file 0600.
     private static let storeURL: URL = {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent("StremioX", isDirectory: true)
+        AppSupport.folder()
             .appendingPathComponent("credentials.plist", isDirectory: false)
     }()
 

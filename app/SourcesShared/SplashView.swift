@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Animated launch splash: the brand pinwheel X swings in over indigo, the dot
-/// pops, the wordmark fades up, then the whole thing clears. It covers the
-/// engine and embedded-server boot moment, and honors Reduce Motion with a
-/// static beat instead of movement.
+/// Animated launch splash: the TV mark fades in on black, the wordmark follows,
+/// then the whole thing clears. It covers the engine and embedded-server boot
+/// moment, and honors Reduce Motion with a static beat instead of movement.
 struct SplashView: View {
     var onFinished: () -> Void
 
@@ -13,26 +12,22 @@ struct SplashView: View {
     @State private var nameIn = false
     @State private var fadingOut = false
 
-    // Splash honors the chosen accent (ThemeManager) instead of the legacy Stremio purple.
-    private static var indigo: Color { Theme.Palette.canvas }
-    private static var violetLight: Color { Theme.Palette.accentBright }
-    private static var violetDark: Color { Theme.Palette.accent }
+    private var wordmark: String {
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
+        return name.localizedCaseInsensitiveContains("Lite") ? "iStremio Lite" : "iStremio"
+    }
 
     var body: some View {
         ZStack {
-            Self.indigo.ignoresSafeArea()
+            Color.black.ignoresSafeArea()
 
-            VStack(spacing: 48) {
+            VStack(spacing: 36) {
                 mark
-                HStack(spacing: 0) {
-                    Text("Stremio")
-                        .foregroundStyle(Color(red: 236 / 255, green: 234 / 255, blue: 244 / 255))
-                    Text("X")
-                        .foregroundStyle(Self.violetLight)
-                }
-                .font(.system(size: 64, weight: .bold))
-                .opacity(nameIn ? 1 : 0)
-                .offset(y: nameIn || reduceMotion ? 0 : 14)
+                Text(wordmark)
+                    .font(.system(size: 56, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .opacity(nameIn ? 1 : 0)
+                    .offset(y: nameIn || reduceMotion ? 0 : 10)
             }
         }
         .opacity(fadingOut ? 0 : 1)
@@ -40,24 +35,9 @@ struct SplashView: View {
     }
 
     private var mark: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Self.violetDark)
-                .frame(width: 250, height: 56)
-                .rotationEffect(.degrees(45))
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Self.violetLight)
-                .frame(width: 250, height: 56)
-                .rotationEffect(.degrees(-45))
-            Circle()
-                .fill(.white)
-                .frame(width: 34, height: 34)
-                .scaleEffect(dotIn ? 1 : 0.01)
-        }
-        .frame(width: 220, height: 220)
-        .scaleEffect(barsIn ? 1 : (reduceMotion ? 1 : 0.6))
+        AppMark(size: 220, dotIn: dotIn)
+        .scaleEffect(barsIn ? 1 : (reduceMotion ? 1 : 0.92))
         .opacity(barsIn ? 1 : 0)
-        .rotationEffect(.degrees(barsIn || reduceMotion ? 0 : -30))
     }
 
     private func run() {
@@ -66,14 +46,29 @@ struct SplashView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { finish() }
             return
         }
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.78)) { barsIn = true }
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.6).delay(0.35)) { dotIn = true }
-        withAnimation(.easeOut(duration: 0.4).delay(0.5)) { nameIn = true }
+        withAnimation(.easeOut(duration: 0.45)) { barsIn = true; dotIn = true }
+        withAnimation(.easeOut(duration: 0.4).delay(0.28)) { nameIn = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { finish() }
     }
 
     private func finish() {
         withAnimation(.easeIn(duration: 0.3)) { fadingOut = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { onFinished() }
+    }
+}
+
+/// The same black-and-white TV mark is used at launch and over the Home artwork.
+struct AppMark: View {
+    let size: CGFloat
+    var dotIn = true
+
+    var body: some View {
+        Image("AppMark")
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: size, height: size * 100 / 120)
+            .opacity(dotIn ? 1 : 0)
+            .accessibilityHidden(true)
     }
 }

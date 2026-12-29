@@ -100,7 +100,7 @@ struct RootView: View {
     }
 }
 
-/// The app shell: Home · Discover · Library · Add-ons · Search · Settings.
+/// The app shell: Home · Discover · Library · Search · Settings.
 ///
 /// Uses the native tvOS `TabView` so the top tab bar gets correct focus behaviour for free: tabs switch
 /// as focus crosses them, and focus moves cleanly between the tab bar and the page content (up/down). The
@@ -109,6 +109,7 @@ struct RootView: View {
 struct RootTabView: View {
     @EnvironmentObject private var account: StremioAccount
     @EnvironmentObject private var theme: ThemeManager
+    @EnvironmentObject private var core: CoreBridge
     @State private var selection = 0
     // Per-tab identity token. Each tab owns its own NavigationStack whose pushed pages persist
     // while the tab stays alive (tvOS keeps tabs mounted). Bumping the token of the tab you LEAVE
@@ -123,22 +124,20 @@ struct RootTabView: View {
                 .tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
             DiscoverView().id(resetTokens[1])
                 .tabItem { Label("Discover", systemImage: "safari.fill") }.tag(1)
-            // Live TV sits after Discover. Tags 0–5 were already taken (Search uses 4, Add-ons 3),
-            // so Live takes the next free tag 6 and reset slot 6 — the selection-reset .onChange
-            // below stays in bounds against the resized 7-slot array.
-            LiveView().id(resetTokens[6])
-                .tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }.tag(6)
+            if core.hasLiveTV {
+                LiveView().id(resetTokens[6])
+                    .tabItem { Label("Live TV", systemImage: "dot.radiowaves.left.and.right") }.tag(6)
+            }
             LibraryView().id(resetTokens[2])
                 .tabItem { Label("Library", systemImage: "books.vertical.fill") }.tag(2)
             NavigationStack { SearchView() }.id(resetTokens[4])
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(4)
-            AddonsView().id(resetTokens[3])
-                .tabItem { Label("Add-ons", systemImage: "puzzlepiece.extension.fill") }.tag(3)
             SettingsView().id(resetTokens[5])
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(5)
         }
         .tint(theme.accent)
         .onAppear { applyTabBarAccent() }
+        .onChange(of: core.hasLiveTV) { if !core.hasLiveTV && selection == 6 { selection = 0 } }
         // Reset the tab being LEFT to its root, so returning to it lands on the root page.
         .onChange(of: selection) { old, _ in
             if old >= 0, old < resetTokens.count { resetTokens[old] += 1 }

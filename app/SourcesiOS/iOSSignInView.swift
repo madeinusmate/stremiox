@@ -67,11 +67,12 @@ struct iOSSignInView: View {
     // MARK: Brand
 
     private var wordmark: some View {
-        HStack(spacing: 0) {
-            Text("Stremio").foregroundStyle(Theme.Palette.textPrimary)
-            Text("X").foregroundStyle(Theme.Palette.accent)
+        HStack(spacing: 10) {
+            AppMark(size: 36)
+            Text(AppSupport.displayName)
+                .font(Theme.Typography.wordmark)
+                .foregroundStyle(Theme.Palette.textPrimary)
         }
-        .font(Theme.Typography.wordmark)
         .padding(.top, Theme.Space.sm)
     }
 
@@ -118,7 +119,7 @@ struct iOSSignInView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PrimaryActionStyle())
+            .primaryActionButton()
             .disabled(busy || email.isEmpty || password.isEmpty)
         }
         .frame(maxWidth: 460)
@@ -144,7 +145,7 @@ struct iOSSignInView: View {
         } label: {
             Text(mode == .link ? "Use password instead" : "Use QR code instead")
         }
-        .buttonStyle(ChipButtonStyle())
+        .actionChip()
     }
 
     private var footnote: some View {

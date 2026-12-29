@@ -1,154 +1,103 @@
 #!/usr/bin/env python3
-"""Derive every app icon and banner from the StremioX identity (the maintainer's
-design: a two-tone violet pinwheel X with a white centre dot on a dark indigo
-rounded square, wordmark "Stremio" in gray with a violet X).
-
-The reference renders live in docs/brand/ (AI generations with a baked-in
-checkerboard, unusable directly), so the geometry is reconstructed here with
-real transparency, colours sampled from the reference. Run from the repo root:
-python3 scripts/make-logo.py
-"""
+"""Render iStremio artwork on macOS with Python, Pillow and resvg-py."""
+from io import BytesIO
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-import math
-import os
+from resvg_py import svg_to_bytes
 
-SS = 4  # supersampling for crisp edges
-
-# Sampled from docs/brand/lockup-reference.png
-INDIGO = (26, 15, 58)            # icon square
-VIOLET_LIGHT = (109, 54, 243)    # NW-SE bar, wordmark X
-VIOLET_DARK_TOP = (89, 43, 203)  # NE-SW bar, top
-VIOLET_DARK_BOT = (77, 36, 174)  # NE-SW bar, bottom
-TEXT_GRAY = (93, 93, 93)         # wordmark on light surfaces
-TEXT_LIGHT = (236, 234, 244)     # wordmark on dark surfaces
-DOT = (255, 255, 255)
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BRAND = os.path.join(ROOT, "app/ResourcesTV/Assets.xcassets/App Icon & Top Shelf Image.brandassets")
-_HELVETICA = "/System/Library/Fonts/Helvetica.ttc"
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "docs"
+BRAND = DOCS / "brand"
+ASSETS = ROOT / "app/Resources/Assets.xcassets"
+TV = ROOT / "app/ResourcesTV/Assets.xcassets"
+SHELF = TV / "App Icon & Top Shelf Image.brandassets"
+SVG = (BRAND / "istremio.svg").read_text()
+INK = "#FFFFFF"
+SCREEN = "#000000"
+PAPER = "#000000"
+FONT = "/Library/Fonts/SF-Pro-Display-Semibold.otf"
 
 
-def bar(draw, p0, p1, width, fill):
-    (x0, y0), (x1, y1) = p0, p1
-    dx, dy = x1 - x0, y1 - y0
-    length = math.hypot(dx, dy)
-    nx, ny = -dy / length * width / 2, dx / length * width / 2
-    draw.polygon([(x0 + nx, y0 + ny), (x1 + nx, y1 + ny),
-                  (x1 - nx, y1 - ny), (x0 - nx, y0 - ny)], fill=fill)
+def tinted(light=False):
+    if not light:
+        return SVG
+    return (SVG.replace(INK, "INK")
+               .replace(SCREEN, INK)
+               .replace("INK", SCREEN))
 
 
-def draw_mark(size):
-    """The pinwheel X and dot alone, on transparency (the tvOS parallax front
-    layer, and the building block for everything else)."""
-    s = size * SS
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    w = 0.225 * s
-    inset = 0.16 * s
-    # Darker bar (NE -> SW) underneath, with its subtle vertical shade
-    half = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    dh = ImageDraw.Draw(half)
-    bar(dh, (s - inset, inset), (inset, s - inset), w, VIOLET_DARK_TOP + (255,))
-    shade = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    ds = ImageDraw.Draw(shade)
-    for y in range(s):
-        t = y / max(s - 1, 1)
-        c = tuple(int(VIOLET_DARK_TOP[i] + (VIOLET_DARK_BOT[i] - VIOLET_DARK_TOP[i]) * t) for i in range(3))
-        ds.line([(0, y), (s, y)], fill=c + (255,))
-    half.paste(shade, (0, 0), half)
-    img.alpha_composite(half)
-    # Lighter bar (NW -> SE) on top
-    bar(d, (inset, inset), (s - inset, s - inset), w, VIOLET_LIGHT + (255,))
-    # Centre dot
-    r = 0.085 * s
-    d.ellipse([s / 2 - r, s / 2 - r, s / 2 + r, s / 2 + r], fill=DOT + (255,))
-    return img.resize((size, size), Image.LANCZOS)
+def mark(width, light=False):
+    png = svg_to_bytes(svg_string=tinted(light), width=width * 3, skip_system_fonts=True)
+    image = Image.open(BytesIO(png)).convert("RGBA")
+    return image.resize((width, round(width * image.height / image.width)), Image.Resampling.LANCZOS)
 
 
-def draw_icon(size, rounded=True):
-    """The full icon: the mark on the indigo square."""
-    s = size * SS
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    if rounded:
-        d.rounded_rectangle([0, 0, s, s], radius=int(s * 0.225), fill=INDIGO + (255,))
-    else:
-        d.rectangle([0, 0, s, s], fill=INDIGO + (255,))
-    img = img.resize((size, size), Image.LANCZOS)
-    mk = draw_mark(int(size * 0.78))
-    img.alpha_composite(mk, ((size - mk.width) // 2, (size - mk.height) // 2))
-    return img
+def backdrop(w, h):
+    return Image.new("RGBA", (w, h), PAPER)
 
 
-def save(img, path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    img.save(path)
-    print("wrote", path, img.size)
+def center(canvas, image):
+    canvas.alpha_composite(image, ((canvas.width - image.width) // 2, (canvas.height - image.height) // 2))
 
 
-def lockup(w, h, path, text_color, background=None, icon_rounded=True):
-    """Icon + Stremio[X] wordmark, matching the reference composition."""
-    img = Image.new("RGBA", (w, h), background or (0, 0, 0, 0))
-    icon_side = int(h * 0.72)
-    icon = draw_icon(icon_side, rounded=icon_rounded)
-    font = ImageFont.truetype(_HELVETICA, int(h * 0.42), index=1)   # ttc index 1 = Helvetica Bold
-    d = ImageDraw.Draw(img)
-    name = "Stremio"
-    tw = d.textlength(name, font=font)
-    xw = d.textlength("X", font=font)
-    gap = int(h * 0.10)
-    total = icon_side + gap + tw + xw
-    x = (w - total) / 2
-    y_icon = (h - icon_side) // 2
-    img.alpha_composite(icon, (int(x), y_icon))
-    ty = (h - font.size * 1.30) / 2
-    d.text((x + icon_side + gap, ty), name, font=font, fill=text_color)
-    d.text((x + icon_side + gap + tw, ty), "X", font=font, fill=VIOLET_LIGHT)
-    save(img, path)
+def icon(size, inset=0):
+    image = backdrop(1024, 1024)
+    center(image, mark(820))
+    if inset:
+        mask = Image.new("L", image.size)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, 1023, 1023), 228, fill=255)
+        image.putalpha(mask)
+        canvas = Image.new("RGBA", image.size)
+        center(canvas, image.resize((1024 - 2 * inset,) * 2, Image.Resampling.LANCZOS))
+        image = canvas
+    return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
-# tvOS layered icon: indigo back, floating mark front (kept inside the tilt-safe area)
+def lockup(w, h, path, light=False, banner=False):
+    image = backdrop(w, h) if banner else Image.new("RGBA", (w, h))
+    if light and not banner:
+        image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    size = min(int(w * .148), int(h * .52))
+    font = ImageFont.truetype(FONT, size)
+    draw = ImageDraw.Draw(image)
+    glyph = mark(size, light)
+    gap = round(size * .22)
+    left, top, right, bottom = draw.textbbox((0, 0), "iStremio", font=font)
+    x = (w - glyph.width - gap - (right - left)) // 2
+    image.alpha_composite(glyph, (x, (h - glyph.height) // 2))
+    draw.text((x + glyph.width + gap - left, (h - bottom - top) // 2), "iStremio",
+              fill=SCREEN if light else INK, font=font)
+    (image.convert("RGB") if banner else image).save(path)
+
+
+for catalog in (ASSETS, TV):
+    folder = catalog / "AppMark.imageset"
+    folder.mkdir(exist_ok=True)
+    (folder / "Contents.json").write_text('''{
+  "images": [{ "idiom": "universal", "filename": "AppMark.png", "scale": "1x" }],
+  "info": { "author": "xcode", "version": 1 }
+}
+''')
+    mark(720).save(folder / "AppMark.png")
+
+icons = ASSETS / "AppIcon.appiconset"
+icon(1024).convert("RGB").save(icons / "ios_1024.png")
+for size in (16, 32, 128, 256, 512):
+    for scale, suffix in ((1, ""), (2, "@2x")):
+        icon(size * scale, inset=96).save(icons / f"mac_{size}{suffix}.png")
+
 for w, h, tag in [(400, 240, ""), (1280, 768, " - App Store")]:
-    back = Image.new("RGB", (w, h), INDIGO)
-    save(back, os.path.join(BRAND, f"App Icon{tag}.imagestack/Back.imagestacklayer/Content.imageset/tv_bg_{w}.png"))
-    front = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    mk = draw_mark(int(h * 0.80))
-    front.alpha_composite(mk, ((w - mk.width) // 2, (h - mk.height) // 2))
-    save(front, os.path.join(BRAND, f"App Icon{tag}.imagestack/Front.imagestacklayer/Content.imageset/tv_glyph_{w}.png"))
+    stack = SHELF / f"App Icon{tag}.imagestack"
+    backdrop(w, h).convert("RGB").save(stack / f"Back.imagestacklayer/Content.imageset/tv_bg_{w}.png")
+    front = Image.new("RGBA", (w, h))
+    center(front, mark(round(h * .88)))
+    front.save(stack / f"Front.imagestacklayer/Content.imageset/tv_glyph_{w}.png")
 
-# Top shelf banners: indigo surface, light wordmark
-lockup(1920, 720, os.path.join(BRAND, "Top Shelf Image.imageset/tv_topshelf.png"),
-       TEXT_LIGHT, background=INDIGO + (255,))
-lockup(2320, 720, os.path.join(BRAND, "Top Shelf Image Wide.imageset/tv_topshelf_wide.png"),
-       TEXT_LIGHT, background=INDIGO + (255,))
-
-# iOS icon: the square icon, full bleed (the system masks its own corners)
-save(draw_icon(1024, rounded=False).convert("RGB"),
-     os.path.join(ROOT, "app/Resources/Assets.xcassets/AppIcon.appiconset/ios_1024.png"))
-
-# README: transparent lockups for GitHub's light and dark themes
-lockup(1600, 400, os.path.join(ROOT, "docs/logo-light.png"), TEXT_GRAY)
-lockup(1600, 400, os.path.join(ROOT, "docs/logo-dark.png"), TEXT_LIGHT)
-
-# Standalone app icon (rounded, transparent corners): the linkable brand file,
-# and the file to upload as the GitHub account avatar.
-save(draw_icon(1024, rounded=True), os.path.join(ROOT, "docs/brand/app-icon.png"))
-
-# GitHub social preview (1280x640): what link embeds show on Reddit and the rest.
-# Upload at repo Settings > General > Social preview.
-social = Image.new("RGBA", (1280, 640), INDIGO + (255,))
-_icon = draw_icon(300)
-_font = ImageFont.truetype(_HELVETICA, 150, index=1)
-_d = ImageDraw.Draw(social)
-_tw = _d.textlength("Stremio", font=_font)
-_xw = _d.textlength("X", font=_font)
-_total = 300 + 56 + _tw + _xw
-_x = (1280 - _total) / 2
-social.alpha_composite(_icon, (int(_x), 138))
-_d.text((_x + 356, 195), "Stremio", font=_font, fill=TEXT_LIGHT)
-_d.text((_x + 356 + _tw, 195), "X", font=_font, fill=VIOLET_LIGHT)
-_sub = ImageFont.truetype(_HELVETICA, 40, index=0)
-_caption = "Stremio for Apple TV, iPhone, and iPad. Updated, native, free."
-_cw = _d.textlength(_caption, font=_sub)
-_d.text(((1280 - _cw) / 2, 425), _caption, font=_sub, fill=(170, 165, 190, 255))
-save(social.convert("RGB"), os.path.join(ROOT, "docs/brand/social-preview.png"))
+lockup(1920, 720, SHELF / "Top Shelf Image.imageset/tv_topshelf.png", banner=True)
+lockup(2320, 720, SHELF / "Top Shelf Image Wide.imageset/tv_topshelf_wide.png", banner=True)
+lockup(1600, 400, DOCS / "logo-light.png", light=True)
+lockup(1600, 400, DOCS / "logo-dark.png")
+lockup(1280, 640, BRAND / "social-preview.png", banner=True)
+lockup(1600, 400, DOCS / "logo.png", banner=True)
+icon(1024, inset=1).save(BRAND / "app-icon.png")
+mark(1200).save(BRAND / "istremio.png")

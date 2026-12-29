@@ -46,12 +46,6 @@ struct HomeView: View {
                 }
                 .heroBottomStrip()
             }
-            .overlay(alignment: .topLeading) {
-                header
-                    .padding(.top, 44)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .ignoresSafeArea()   // absolute top-left, clear of the hero title below
-            }
             .background(Theme.Palette.canvas.ignoresSafeArea())
         }
         .onAppear { configureMetaSources(); seed() }
@@ -75,16 +69,6 @@ struct HomeView: View {
         focusModel.warm(continueWatching.map(\.focusedHero))
     }
 
-    /// Serif wordmark, the editorial signature: warm-white "Stremio" with an ember "X".
-    private var header: some View {
-        HStack(spacing: 0) {
-            Text("Stremio").foregroundStyle(Theme.Palette.textPrimary)
-            Text("X").foregroundStyle(Theme.Palette.accent)
-            Spacer()
-        }
-        .font(Theme.Typography.wordmark)
-        .padding(.horizontal, Theme.Space.screenEdge)
-    }
 }
 
 /// Eyebrow kicker + section title, the shared header for every rail.
@@ -117,7 +101,7 @@ struct CoreContinueWatchingRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
-            RailHeader(eyebrow: "Pick up where you left off", title: "Continue Watching")
+            RailHeader(title: "Continue Watching")
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: Theme.Space.lg) {
                     ForEach(items) { item in

@@ -26,10 +26,10 @@ struct OpenLinkView: View {
                 .disableAutocorrection(true)
             HStack(spacing: Theme.Space.md) {
                 Button(working ? "Working…" : "Play") { play() }
-                    .buttonStyle(PrimaryActionStyle())
+                    .primaryActionButton()
                     .disabled(working || input.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(ChipButtonStyle(selected: false))
+                    .actionChip()
             }
             if let status {
                 Text(status)

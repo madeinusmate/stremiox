@@ -63,7 +63,7 @@ struct StremioWebView: UIViewRepresentable {
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.customUserAgent = "StremioX/0.1 (iOS) Mobile"
+        webView.customUserAgent = "iStremio/0.1 (iOS) Mobile"
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         context.coordinator.webView = webView
         // Load the UI from the embedded loopback proxy so the page + its workers can reach the

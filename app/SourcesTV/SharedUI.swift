@@ -23,6 +23,7 @@ private let posterMemoryCache: NSCache<NSURL, UIImage> = {
 struct PosterArt: View {
     let poster: String?
     var width: CGFloat = kPosterWidth
+    @Environment(\.isFocused) private var focused
     @State private var image: UIImage?
     @State private var failed = false
     init(_ poster: String?, width: CGFloat = kPosterWidth) { self.poster = poster; self.width = width }
@@ -41,6 +42,8 @@ struct PosterArt: View {
         }
         .frame(width: width, height: width * 1.5)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+            .strokeBorder(.white.opacity(focused ? 1 : 0.12), lineWidth: focused ? 4 : 1))
         .task(id: poster) { await load() }
     }
 
@@ -77,6 +80,7 @@ struct FocusedHero: Codable, Equatable, Hashable, Identifiable {
     let backdrop: String?     // background art, falling back to the poster
     let metaLine: String      // prebuilt "2026 · ★ 7.6 · Movie" style line
     let overview: String?
+    var logo: String? = nil
     var genreLine: String?    // "Drama · Fantasy · Adventure" (optional so older caches decode)
 }
 
@@ -97,7 +101,7 @@ extension CoreMeta {
         return FocusedHero(id: id, type: type, title: name,
                            backdrop: background ?? metahubBackground(for: id) ?? poster,
                            metaLine: parts.joined(separator: "  ·  "), overview: description,
-                           genreLine: genreLine)
+                           logo: logo, genreLine: genreLine)
     }
 }
 
@@ -159,14 +163,14 @@ extension CoreCWItem {
         return FocusedHero(id: hero.id, type: hero.type, title: hero.title,
                            backdrop: cached.backdrop ?? hero.backdrop,
                            metaLine: line, overview: cached.overview ?? hero.overview,
-                           genreLine: cached.genreLine ?? hero.genreLine)
+                           logo: cached.logo ?? hero.logo, genreLine: cached.genreLine ?? hero.genreLine)
     }
 
     /// Capture what the detail page knows (the engine resolves EVERY id scheme, tmdb: included), so
     /// any title you have opened shows its real backdrop, rating, and synopsis in the hero forever.
     static func noteMeta(id: String, type: String, title: String, backdrop: String?,
                          releaseInfo: String?, imdbRating: String?, runtime: String?,
-                         overview: String?, genres: [String]?) {
+                         overview: String?, genres: [String]?, logo: String?) {
         loadCacheIfNeeded()
         var parts: [String] = []
         if let releaseInfo, !releaseInfo.isEmpty { parts.append(releaseInfo) }
@@ -176,7 +180,7 @@ extension CoreCWItem {
         let genreLine = (genres?.isEmpty == false) ? genres!.prefix(3).joined(separator: " · ") : nil
         let hero = FocusedHero(id: id, type: type, title: title, backdrop: backdrop,
                                metaLine: parts.joined(separator: "  ·  "), overview: overview,
-                               genreLine: genreLine)
+                               logo: logo, genreLine: genreLine)
         guard enrichmentCache[id] != hero else { return }
         enrichmentCache[id] = hero
         saveCache()
@@ -255,7 +259,7 @@ extension CoreCWItem {
                 let enriched = FocusedHero(id: hero.id, type: hero.type, title: hero.title,
                                            backdrop: meta.background ?? hero.backdrop,
                                            metaLine: parts.joined(separator: "  ·  "),
-                                           overview: meta.description, genreLine: genreLine)
+                                           overview: meta.description, logo: meta.logo, genreLine: genreLine)
                 await MainActor.run {
                     Self.enrichmentCache[hero.id] = enriched
                     Self.saveCache()
@@ -279,6 +283,7 @@ extension CoreCWItem {
 private struct AddonMetaResponse: Decodable {
     struct Meta: Decodable {
         let description: String?
+        let logo: String?
         let imdbRating: String?
         let releaseInfo: String?
         let background: String?
@@ -318,6 +323,7 @@ extension View {
 /// block (title, meta line, synopsis) on the upper-left band. Content scrolls over it.
 struct BrowseHeroBackdrop: View {
     @ObservedObject var model: FocusedItemModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var detailsTop: CGFloat = 90   // Home: just under the tab bar; grid pages: below their chips
     /// When set, the block's BOTTOM is pinned this far above the container's bottom edge instead of
     /// using `detailsTop`. The rails strip anchors to the same edge, so the two can never collide
@@ -333,16 +339,22 @@ struct BrowseHeroBackdrop: View {
                     .id(hero.id)
                     .transition(.opacity)
                 if model.detailsVisible {
-                    positioned(detailsBlock(hero)
+                    positioned(
+                        ViewThatFits(in: .vertical) {
+                            detailsBlock(hero, includeSynopsis: true)
+                            detailsBlock(hero, includeSynopsis: false)
+                            TVTitleArt(title: hero.title, logo: hero.logo)
+                        }
                         .frame(maxWidth: 860, alignment: .leading)
-                        .padding(.leading, Theme.Space.screenEdge))
+                        .padding(.leading, Theme.Space.screenEdge)
+                    )
                         .id("details-\(hero.id)")
                         .transition(.opacity)
                 }
             }
         }
-        .animation(.easeOut(duration: 0.35), value: model.hero?.id)
-        .animation(.easeOut(duration: 0.25), value: model.detailsVisible)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: model.hero?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.detailsVisible)
         // No ignoresSafeArea here: the image layer handles its own full-bleed, and keeping this
         // container inside the safe area lets the tab bar reclaim focus when you press up at the top.
     }
@@ -359,13 +371,9 @@ struct BrowseHeroBackdrop: View {
 
     /// Editorial rhythm: a tight title-meta pairing, then air before the synopsis, so the block
     /// reads as one composed unit instead of evenly stacked lines.
-    private func detailsBlock(_ hero: FocusedHero) -> some View {
+    private func detailsBlock(_ hero: FocusedHero, includeSynopsis: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(hero.title)
-                .font(Theme.Typography.screenTitle)
-                .foregroundStyle(Theme.Palette.textPrimary)
-                .lineLimit(2).minimumScaleFactor(0.7)
-                .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
+            TVTitleArt(title: hero.title, logo: hero.logo)
             Text(hero.metaLine)
                 .font(Theme.Typography.label)
                 .foregroundStyle(Theme.Palette.textSecondary)
@@ -376,11 +384,11 @@ struct BrowseHeroBackdrop: View {
                     .foregroundStyle(Theme.Palette.textTertiary)
                     .padding(.top, 6)
             }
-            if let overview = hero.overview, !overview.isEmpty {
+            if includeSynopsis, let overview = hero.overview, !overview.isEmpty {
                 Text(overview)
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Palette.textSecondary)
-                    .lineLimit(3).lineSpacing(5)
+                    .lineLimit(2).lineSpacing(4)
                     .frame(maxWidth: 740, alignment: .leading)
                     .padding(.top, 18)
             }
@@ -423,24 +431,26 @@ struct PosterCard: View {
     }
 
     private var cardLabel: some View {
-        legacyCardLabel
-    }
-
-    private var legacyCardLabel: some View {
-        Group {
+        let wide = menu == .continueWatching
+        return Group {
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
-                PosterArt(poster, width: width)
+                if wide {
+                    ResumeArtwork(background: metahubBackground(for: id), poster: poster,
+                                  progress: progress ?? 0, width: 396, canResume: directPlay != nil)
+                } else {
+                    PosterArt(poster, width: width)
                     .overlay(alignment: .bottom) {
                         if let progress, progress > 0.01 {
                             ProgressStripe(value: progress).padding(Theme.Space.xs)
                         }
                     }
+                }
                 Text(title)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(Theme.Typography.label)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .foregroundStyle(Theme.Palette.textSecondary)
-                    .frame(width: width, alignment: .leading)
+                    .frame(width: wide ? 396 : width, alignment: .leading)
             }
             .background { if let onFocus { FocusReporter(onFocus: onFocus) } }
         }
@@ -546,7 +556,7 @@ struct CoreEmptyState: View {
                 } label: {
                     Label("Sign In", systemImage: "person.crop.circle")
                 }
-                .buttonStyle(PrimaryActionStyle())
+                .primaryActionButton()
                 .padding(.top, Theme.Space.sm)
             }
         }
@@ -574,5 +584,28 @@ struct CoreEmptyState: View {
 struct BigSpinner: View {
     var body: some View {
         ProgressView().scaleEffect(1.5).tint(Theme.Palette.accent)
+    }
+}
+
+/// Keep the rail in place when title artwork arrives after focus moves.
+struct TVTitleArt: View {
+    let title: String
+    let logo: String?
+
+    var body: some View {
+        AsyncImage(url: logo.flatMap(URL.init(string:))) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFit()
+                    .frame(maxWidth: 530, maxHeight: 136, alignment: .bottomLeading)
+                    .accessibilityLabel(title)
+            } else {
+                Text(title)
+                    .font(Theme.Typography.hero).tracking(-1.4)
+                    .foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.58)
+            }
+        }
+        .frame(maxWidth: 860, maxHeight: 144, alignment: .bottomLeading)
+        .shadow(color: .black.opacity(0.52), radius: 12, y: 4)
+        .accessibilityAddTraits(.isHeader)
     }
 }

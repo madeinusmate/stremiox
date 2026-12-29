@@ -119,7 +119,7 @@ struct LinkLoginView: View {
         } label: {
             Text(busy ? "Creating code…" : "Refresh code").frame(width: Self.controlWidth)
         }
-        .buttonStyle(PrimaryActionStyle())
+        .primaryActionButton()
         .disabled(busy)
     }
 

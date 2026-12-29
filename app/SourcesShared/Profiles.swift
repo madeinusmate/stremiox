@@ -8,7 +8,7 @@ struct UserProfile: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var avatar: String                 // an emoji
-    var accentID: String = "ember"
+    var accentID: String = "silver"
     var oled: Bool = false
     /// App UI text scale (0.80 to 1.40). Per-profile appearance, mirrored into ThemeManager on
     /// switch alongside accent/oled, so a Kids profile can run big text without changing an adult's.
@@ -84,7 +84,7 @@ struct UserProfile: Codable, Identifiable, Equatable {
         playback = try c.decodeIfPresent(PlaybackPrefs.self, forKey: .playback)
     }
 
-    init(id: UUID = UUID(), name: String, avatar: String, accentID: String = "ember",
+    init(id: UUID = UUID(), name: String, avatar: String, accentID: String = "silver",
          oled: Bool = false, textScale: Double = 1.0, pin: String? = nil, usesOwnAccount: Bool = false,
          email: String? = nil, isOwner: Bool = false, playback: PlaybackPrefs? = nil) {
         self.id = id; self.name = name; self.avatar = avatar; self.accentID = accentID

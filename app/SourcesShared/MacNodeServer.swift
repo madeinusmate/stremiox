@@ -145,11 +145,11 @@ enum NodeServer {
         queue.sync {
             guard !started, !shutdownRequested else { return }
             guard let nodeBin = Bundle.main.path(forResource: "node-darwin-arm64", ofType: nil) else {
-                NSLog("StremioX: node binary not found in bundle, streaming server disabled")
+                NSLog("iStremio: node binary not found in bundle, streaming server disabled")
                 return
             }
             guard let serverJs = Bundle.main.path(forResource: "server", ofType: "js") else {
-                NSLog("StremioX: server.js not found in bundle, streaming server disabled")
+                NSLog("iStremio: server.js not found in bundle, streaming server disabled")
                 return
             }
             // A prior run that was force-killed / crashed before `stop()` could fire may have left a
@@ -213,7 +213,7 @@ enum NodeServer {
                 kill(proc.processIdentifier, SIGKILL)
             }
             proc.waitUntilExit()
-            NSLog("StremioX: node streaming server stopped on app termination")
+            NSLog("iStremio: node streaming server stopped on app termination")
         }
     }
 
@@ -222,9 +222,7 @@ enum NodeServer {
     /// The server's writable app-data root. The server reads HOME for its cache/settings path; we
     /// point it at a per-user Application Support dir (Caches would be purgeable mid-stream).
     private static var serverHome: String {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        return support.appendingPathComponent("StremioX").path
+        AppSupport.folder().path
     }
 
     private static var logPath: String {
@@ -244,7 +242,7 @@ enum NodeServer {
     /// costs one `lsof` that returns nothing.
     private static func reclaimStalePort() {
         for pid in listeners(onPort: 11470) where isOurNodeServer(pid) {
-            NSLog("StremioX: reclaiming port 11470 from a stale node server (pid \(pid))")
+            NSLog("iStremio: reclaiming port 11470 from a stale node server (pid \(pid))")
             kill(pid, SIGTERM)
             let deadline = Date().addingTimeInterval(terminateGrace)
             while pidIsAlive(pid) && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
@@ -369,9 +367,9 @@ enum NodeServer {
         if let bins = ffmpegBinaries() {
             env["FFMPEG_BIN"] = bins.ffmpeg
             env["FFPROBE_BIN"] = bins.ffprobe
-            NSLog("StremioX: ffmpeg for transcoding: \(bins.ffmpeg) (VideoToolbox hw-accel)")
+            NSLog("iStremio: ffmpeg for transcoding: \(bins.ffmpeg) (VideoToolbox hw-accel)")
         } else {
-            NSLog("StremioX: no ffmpeg found; HLS transcoding disabled (install via `brew install ffmpeg`)")
+            NSLog("iStremio: no ffmpeg found; HLS transcoding disabled (install via `brew install ffmpeg`)")
         }
         proc.environment = env
 
@@ -389,17 +387,17 @@ enum NodeServer {
             queue.async {
                 guard !shutdownRequested else { return }
                 exitCode = p.terminationStatus
-                NSLog("StremioX: node server exited rc=\(p.terminationStatus)")
+                NSLog("iStremio: node server exited rc=\(p.terminationStatus)")
             }
         }
 
         do {
-            NSLog("StremioX: starting node streaming server (bin=\(nodeBin), HOME=\(home))")
+            NSLog("iStremio: starting node streaming server (bin=\(nodeBin), HOME=\(home))")
             try proc.run()
             process = proc
         } catch {
             started = false
-            NSLog("StremioX: failed to launch node server: \(error)")
+            NSLog("iStremio: failed to launch node server: \(error)")
         }
     }
 

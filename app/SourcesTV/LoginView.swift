@@ -22,11 +22,12 @@ struct LoginView: View {
         ZStack {
             Theme.Palette.canvas.ignoresSafeArea()
             VStack(spacing: Theme.Space.lg) {
-                HStack(spacing: 0) {
-                    Text("Stremio").foregroundStyle(Theme.Palette.textPrimary)
-                    Text("X").foregroundStyle(Theme.Palette.accent)
+                HStack(spacing: 16) {
+                    AppMark(size: 56)
+                    Text(AppSupport.displayName)
+                        .font(Theme.Typography.hero)
+                        .foregroundStyle(Theme.Palette.textPrimary)
                 }
-                .font(Theme.Typography.hero)
 
                 Text(mode == .link
                      ? "Scan the QR code or enter the code on another device to sign in."
@@ -44,7 +45,7 @@ struct LoginView: View {
                     Text(mode == .link ? "Use password instead" : "Use QR code instead")
                         .frame(width: 320)
                 }
-                .buttonStyle(ChipButtonStyle())
+                .actionChip()
             }
             .padding(Theme.Space.screenEdge)
         }
@@ -75,7 +76,7 @@ struct LoginView: View {
             } label: {
                 Text(passwordBusy ? "Signing in…" : "Sign In").frame(width: 280)
             }
-            .buttonStyle(PrimaryActionStyle())
+            .primaryActionButton()
             .disabled(passwordBusy || email.isEmpty || password.isEmpty)
         }
         .frame(width: 700)

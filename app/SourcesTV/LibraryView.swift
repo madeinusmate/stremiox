@@ -18,6 +18,7 @@ struct LibraryView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Space.md) {
                         Text("Library").screenTitleStyle().padding(.horizontal, Theme.Space.screenEdge)
+                        DownloadsLink().padding(.horizontal, Theme.Space.screenEdge)
                         if let library = core.library {
                             filters(library.selectable)
                             if library.catalog.isEmpty {
@@ -55,7 +56,7 @@ struct LibraryView: View {
                 HStack(spacing: Theme.Space.sm) {
                     ForEach(selectable.types) { type in
                         Button { core.selectLibrary(type.request) } label: { Text(type.label) }
-                            .buttonStyle(ChipButtonStyle(selected: type.selected))
+                            .actionChip(selected: type.selected)
                     }
                 }
                 .padding(.horizontal, Theme.Space.screenEdge).padding(.vertical, Theme.Space.xs / 2)
@@ -64,7 +65,7 @@ struct LibraryView: View {
                 HStack(spacing: Theme.Space.sm) {
                     ForEach(selectable.sorts) { sort in
                         Button { core.selectLibrary(sort.request) } label: { Text(sort.label) }
-                            .buttonStyle(ChipButtonStyle(selected: sort.selected))
+                            .actionChip(selected: sort.selected)
                     }
                 }
                 .padding(.horizontal, Theme.Space.screenEdge).padding(.vertical, Theme.Space.xs / 2)

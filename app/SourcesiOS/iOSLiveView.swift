@@ -7,8 +7,6 @@ import SwiftUI
 /// a Live branch (backdrop + name + source list + LIVE badge, no VOD chrome) and plays through the
 /// player's live-tuned path. The screen reuses the engine + player wholesale — no EPG, no M3U import.
 ///
-/// Empty state: when no installed add-on exposes a live catalog there are no live rows, so the screen
-/// nudges the user to the Add-ons tab rather than showing a blank surface.
 struct iOSLiveView: View {
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
@@ -44,12 +42,10 @@ struct iOSLiveView: View {
         path.append(FeaturedHeroItem.from(meta: meta))
     }
 
-    // Route through the shared compat empty state for one consistent layout (#44). No CTA: switching
-    // to the Add-ons tab is owned by the root shell, so this stays a nudge rather than a button.
     private var emptyState: some View {
-        ContentUnavailableViewCompat(title: "No Live TV add-ons installed",
+        ContentUnavailableViewCompat(title: "No channels available yet",
             systemImage: "dot.radiowaves.left.and.right",
-            message: "Install an add-on that provides live TV, channels, or events in the Add-ons tab and its channels will show up here.")
+            message: "Channels appear when your provider responds. Check your providers in Settings → Add-ons.")
             .frame(minHeight: 420)
     }
 }

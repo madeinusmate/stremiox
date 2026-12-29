@@ -1,24 +1,18 @@
 import SwiftUI
 
-/// Native iOS root: a CUSTOM bottom-tab shell over the shared engine. A native `TabView` collapses
-/// the 5th+ tabs into a system "More" tab on iPhone, burying Add-ons and Settings; instead we drive
-/// the visible screen with a `@State` selection and render our own brand-styled bar so all SEVEN tabs
-/// stay visible at once (matching the tvOS pill bar). Surfaces are filled in one at a time during the
-/// 0.3.0 rebase; Home is the first real one (poster rails from CoreBridge).
 struct iOSRootView: View {
-    /// The seven destinations, in display order: Home · Discover · Live · Library · Search · Add-ons
-    /// · Settings (Live sits after Discover; Add-ons beside Settings, mirroring tvOS).
+    @EnvironmentObject private var core: CoreBridge
+    @EnvironmentObject private var theme: ThemeManager
     private enum Tab: Int, CaseIterable {
-        case home, discover, live, library, search, addons, settings
+        case home, discover, live, library, search, settings
 
         var title: String {
             switch self {
             case .home: return "Home"
             case .discover: return "Discover"
-            case .live: return "Live"
+            case .live: return "Live TV"
             case .library: return "Library"
             case .search: return "Search"
-            case .addons: return "Add-ons"
             case .settings: return "Settings"
             }
         }
@@ -30,7 +24,6 @@ struct iOSRootView: View {
             case .live: return "dot.radiowaves.left.and.right"
             case .library: return "books.vertical.fill"
             case .search: return "magnifyingglass"
-            case .addons: return "puzzlepiece.extension.fill"
             case .settings: return "gearshape.fill"
             }
         }
@@ -43,7 +36,6 @@ struct iOSRootView: View {
             case .home: return "house"
             case .discover: return "safari"
             case .library: return "books.vertical"
-            case .addons: return "puzzlepiece.extension"
             case .settings: return "gearshape"
             case .live, .search: return icon
             }
@@ -53,99 +45,92 @@ struct iOSRootView: View {
     @State private var tab: Tab = .home
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Selected screen fills the space above the bar. We keep all six in a ZStack so each
-            // screen's own state (scroll position, search query, engine subscriptions) survives a
-            // tab switch instead of being torn down and rebuilt every time.
-            ZStack {
-                // `isActive` gates each browse screen's `.principal` wordmark: on macOS a principal
-                // toolbar item is hoisted into the shared window titlebar, and every mounted
-                // NavigationStack would otherwise stamp its own — tiling "StremioX" once per screen.
-                // Only the visible tab contributes its wordmark (#46 regression).
-                iOSHomeView(isActive: tab == .home).opacity(tab == .home ? 1 : 0)
-                iOSDiscoverView(isActive: tab == .discover).opacity(tab == .discover ? 1 : 0)
-                iOSLiveView().opacity(tab == .live ? 1 : 0)
-                iOSLibraryView(isActive: tab == .library).opacity(tab == .library ? 1 : 0)
-                iOSSearchView(isActive: tab == .search).opacity(tab == .search ? 1 : 0)
-                AddonsView().opacity(tab == .addons ? 1 : 0)
-                iOSSettingsView().opacity(tab == .settings ? 1 : 0)
+        GeometryReader { window in
+            #if os(iOS)
+            // SwiftUI owns tab placement, safe areas and Liquid Glass on iOS 26 and later.
+            TabView(selection: $tab) {
+                ForEach(tabs, id: \.self) { item in
+                    page(for: item)
+                        .tabItem { Label(item.title, systemImage: item.inactiveIcon) }
+                        .tag(item)
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            customTabBar
-        }
-        .background(Theme.Palette.canvas.ignoresSafeArea())
-        .tint(Theme.Palette.accent)
-    }
-
-    /// Brand-styled bottom bar: seven equal items, each a small SF Symbol over a caption label. The
-    /// selected item is tinted with the app accent; the rest read as tertiary text. A hairline +
-    /// surface fill separates it from the content, and it respects the safe-area bottom inset.
-    private var customTabBar: some View {
-        HStack(spacing: 0) {
-            ForEach(Tab.allCases, id: \.rawValue) { item in
-                tabButton(item)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tabs")
-        .padding(.top, Theme.Space.xs)
-        .background(alignment: .top) {
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(Theme.Palette.hairline)
-                    .frame(height: 0.5)
-                Theme.Palette.surface1
-            }
-            .ignoresSafeArea(edges: .bottom)
-        }
-    }
-
-    private func tabButton(_ item: Tab) -> some View {
-        let selected = tab == item
-        return Button {
-            tab = item
-        } label: {
-            VStack(spacing: 3) {
-                // Active tab: filled glyph in an accent-soft capsule so the selection reads at a
-                // glance; inactive tabs are an outline glyph with no pill (#22).
-                Image(systemName: selected ? item.icon : item.inactiveIcon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(height: 22)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 2)
-                    .background {
-                        if selected {
-                            Capsule().fill(Theme.Palette.accent.opacity(0.18))
+            .environment(\.browseLayout, BrowseLayout(size: window.size, safeArea: window.safeAreaInsets))
+            #else
+            HStack(spacing: 0) {
+                sidebar
+                GeometryReader { region in
+                    ZStack {
+                        ForEach(tabs, id: \.self) { item in
+                            page(for: item).visiblePage(tab == item)
                         }
                     }
-                Text(item.title)
-                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(\.browseLayout, BrowseLayout(size: region.size, safeArea: window.safeAreaInsets))
+                }
             }
-            .foregroundStyle(selected ? Theme.Palette.accent : Theme.Palette.textTertiary)
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 2)
-            .contentShape(Rectangle())
+            #endif
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.title)
-        .accessibilityHint("Switches to \(item.title) tab")
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .background(Theme.Palette.canvas.ignoresSafeArea())
+        .tint(theme.accent)
+        .onChange(of: core.hasLiveTV) { _ in if !core.hasLiveTV && tab == .live { tab = .home } }
     }
+
+    @ViewBuilder private func page(for item: Tab) -> some View {
+        switch item {
+        case .home: iOSHomeView(isActive: tab == .home)
+        case .discover: iOSDiscoverView()
+        case .live: iOSLiveView()
+        case .library: iOSLibraryView(isActive: tab == .library)
+        case .search: iOSSearchView(isActive: tab == .search)
+        case .settings: iOSSettingsView()
+        }
+    }
+
+    private var tabs: [Tab] { Tab.allCases.filter { $0 != .live || core.hasLiveTV } }
+
+    #if os(macOS)
+    private var sidebar: some View {
+        ScrollView { sidebarItems }.frame(width: BrowseLayout.sidebarWidth).background(.thinMaterial)
+    }
+
+    private var sidebarItems: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                AppMark(size: 28)
+                Text("iStremio").font(.title2.weight(.semibold))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 24)
+            ForEach(tabs, id: \.rawValue) { item in
+                Button { tab = item } label: {
+                    Label(item.title, systemImage: tab == item ? item.icon : item.inactiveIcon)
+                        .font(.body.weight(.medium)).padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.white.opacity(tab == item ? 0.15 : 0), in: RoundedRectangle(cornerRadius: 12))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == item ? .isSelected : [])
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12).padding(.bottom, 20)
+    }
+
+    #endif
 }
 
 /// Home: Continue Watching + each installed catalog as a horizontal poster rail, from the shared
 /// engine, under the interactive featured hero. Signed-out shows a sign-in prompt; the rails populate
 /// as the engine hydrates.
 struct iOSHomeView: View {
-    /// True only when this is the visible tab — gates the macOS window-titlebar wordmark (#46).
+    /// Only the visible tab contributes its title to the shared window.
     var isActive: Bool = true
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var account: StremioAccount
     @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.browseLayout) private var layout
     @State private var showSignIn = false
     @StateObject private var hero = FeaturedHeroModel()
     @State private var path: [FeaturedHeroItem] = []
@@ -192,8 +177,27 @@ struct iOSHomeView: View {
             // Its bottom fades cleanly into canvas with a small gap before the first rail (#52) — the
             // old negative-overlap tuck made the hero bleed into Continue Watching.
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Space.lg) {
-                    FeaturedHeroView(model: hero, onOpen: { path.append($0) })
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ZStack(alignment: .top) {
+                        FeaturedHeroView(model: hero, onOpen: { path.append($0) }, extendsArtwork: true)
+                        HStack {
+                            AppMark(size: layout.compactHeight ? 28 : 36)
+                                .frame(height: 44)
+                                .shadow(color: .black.opacity(0.55), radius: 5, y: 1)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("iStremio Home")
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            if !account.isSignedIn {
+                                Button { showSignIn = true } label: {
+                                    Image(systemName: "person.crop.circle.fill").font(.system(size: 30))
+                                        .frame(width: 44, height: 44).controlGlass(in: Circle())
+                                }
+                                .buttonStyle(.plain).accessibilityLabel("Sign In")
+                            }
+                        }
+                        .padding(.horizontal, layout.inset).padding(.top, layout.compactHeight ? 2 : layout.safeArea.top + 8)
+                    }
                     if !continueWatchingItems.isEmpty {
                         // A CW card tap resumes the exact last-played stream straight into the player
                         // (#11), falling back to opening detail when no remembered link fits. Long-press
@@ -224,14 +228,10 @@ struct iOSHomeView: View {
             // billboard never yanks the page while the user is browsing (#53).
             .scrollDismissesHeroRotation(model: hero)
             .background(Theme.Palette.canvas.ignoresSafeArea())
-            .stremioWordmarkTitle("Home", isActive: isActive)
-            .toolbar {
-                if !account.isSignedIn {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Sign In") { showSignIn = true }
-                    }
-                }
-            }
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            .ignoresSafeArea(.container, edges: .top)
+            #endif
             .sheet(isPresented: $showSignIn) { iOSSignInView() }
             .navigationDestination(for: FeaturedHeroItem.self) { item in
                 iOSDetailView(id: item.id, type: item.type, title: item.name)
@@ -246,10 +246,10 @@ struct iOSHomeView: View {
             // instead of a bare empty state. The Sign In button stays in the toolbar. Guarded on empty
             // so a signed-in session (board already loaded at bootstrap) isn't re-fetched.
             if core.boardRows.isEmpty { core.loadBoard() }
-            FeaturedHeroModel.configureMetaSources(core.addons)
             hero.seed(heroCandidates, reduceMotion: reduceMotion)
         }
         .onChange(of: core.revision) { _ in hero.seed(heroCandidates, reduceMotion: reduceMotion) }
+        .onChange(of: reduceMotion) { value in hero.seed(heroCandidates, reduceMotion: value) }
         .onDisappear { hero.stop() }
     }
 
@@ -280,8 +280,7 @@ struct iOSHomeView: View {
 
     @ViewBuilder private var emptyState: some View {
         // Route through the shared compat empty state for one consistent layout (#44). Signed-out gets
-        // a primary Sign In CTA (the in-house PrimaryActionStyle, not the stock .borderedProminent — #42);
-        // signed-in is the bare loading line while catalogs hydrate.
+        // a primary Sign In action and signed-in shows loading while catalogs hydrate.
         if account.isSignedIn {
             ContentUnavailableViewCompat(title: "Loading your catalogs…", systemImage: "popcorn",
                 message: "Your add-ons' rows fill in as the engine hydrates.")
@@ -299,7 +298,7 @@ struct iOSHomeView: View {
 /// hero. Refreshes as the library changes; reloads while empty since it syncs asynchronously after
 /// sign-in.
 struct iOSLibraryView: View {
-    /// True only when this is the visible tab — gates the macOS window-titlebar wordmark (#46).
+    /// Only the visible tab contributes its title to the shared window.
     var isActive: Bool = true
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
@@ -322,6 +321,7 @@ struct iOSLibraryView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
+                DownloadsLink().actionChip().padding(.horizontal, Theme.Space.md)
                 if let lib = core.library, !lib.catalog.isEmpty {
                     // Hero is an ambient billboard scroll-header above the grid (shown only when there
                     // are saved titles), so its Play / Trailer buttons stay tappable. Type + sort
@@ -351,17 +351,17 @@ struct iOSLibraryView: View {
             }
             .scrollDismissesHeroRotation(model: hero)
             .background(Theme.Palette.canvas.ignoresSafeArea())
-            .stremioWordmarkTitle("Library", isActive: isActive)
+            .browseTitle("Library", isActive: isActive)
             .navigationDestination(for: FeaturedHeroItem.self) { item in
                 iOSDetailView(id: item.id, type: item.type, title: item.name)
             }
             .onAppear { if core.library?.catalog.isEmpty != false { core.loadLibrary() } }
         }
         .onAppear {
-            FeaturedHeroModel.configureMetaSources(core.addons)
             hero.seed(heroCandidates, reduceMotion: reduceMotion)
         }
         .onChange(of: core.revision) { _ in hero.seed(heroCandidates, reduceMotion: reduceMotion) }
+        .onChange(of: reduceMotion) { value in hero.seed(heroCandidates, reduceMotion: value) }
         .onDisappear { hero.stop() }
     }
 
@@ -375,15 +375,12 @@ struct iOSLibraryView: View {
     /// engine's own `request` and dispatches it back via `core.selectLibrary` on tap. The library
     /// re-emits and the grid + hero refresh on their own.
     @ViewBuilder private func filterChips(_ selectable: CoreLibrarySelectable) -> some View {
-        // Route through the shared ChipButtonStyle (like Search's link button): a selected chip is a
-        // soft-accent pill with accent ink, so on-chip text follows onAccent and stays legible on
-        // light accents (#39) — the old solid-accent + hardcoded-white chip went invisible.
         chipScroll { ForEach(selectable.types) { t in
             Button(t.label) { core.selectLibrary(t.request) }
-                .buttonStyle(ChipButtonStyle(selected: t.selected)) } }
+                .actionChip(selected: t.selected) } }
         chipScroll { ForEach(selectable.sorts) { s in
             Button(s.label) { core.selectLibrary(s.request) }
-                .buttonStyle(ChipButtonStyle(selected: s.selected)) } }
+                .actionChip(selected: s.selected) } }
     }
 
     private func chipScroll<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -396,12 +393,12 @@ struct iOSLibraryView: View {
 
 /// Search across every installed add-on, on the engine (debounced). Mirrors the tvOS `SearchView`:
 /// results are grouped into Movies / Series / Other rail sections (#16) rather than one flat grid, a
-/// "Play a link or magnet" entry sits at the top (the touch/Mac `OpenLinkView`), search suggestions
+/// "Play a Link" action lives in the toolbar (the touch/Mac `OpenLinkView`), search suggestions
 /// feed `.searchSuggestions`, and the empty / "No results" state is gated at ≥2 characters (the
 /// engine's `CoreBridge.search` hard-gates at 2 chars, so a single-char query would otherwise read as
 /// a misleading empty state).
 struct iOSSearchView: View {
-    /// True only when this is the visible tab — gates the macOS window-titlebar wordmark (#46).
+    /// Only the visible tab contributes its title to the shared window.
     var isActive: Bool = true
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var account: StremioAccount   // passed to the lifted paste-a-link player
@@ -421,23 +418,30 @@ struct iOSSearchView: View {
                 // LazyVStack: greedy on width so result rails / the link button can't push the column
                 // past the viewport and clip both edges (systemic fix S1).
                 LazyVStack(alignment: .leading, spacing: Theme.Space.lg) {
-                    // Stremio's "paste a link" feature, at the top like tvOS.
-                    Button { showOpenLink = true } label: {
-                        Label(directLinksOnly ? "Play a direct link" : "Play a link or magnet", systemImage: "link")
-                    }
-                    .buttonStyle(ChipButtonStyle(selected: false))
-                    .padding(.horizontal, Theme.Space.md)
-
                     results
                 }
                 .padding(.vertical, Theme.Space.md)
             }
             .background(Theme.Palette.canvas.ignoresSafeArea())
-            .stremioWordmarkTitle("Search", isActive: isActive)
+            .browseTitle("Search", isActive: isActive)
+            .toolbar {
+                if isActive {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { showOpenLink = true } label: {
+                            Label("Play a Link", systemImage: "link")
+                        }
+                        .help(directLinksOnly ? "Play a direct link" : "Play a link or magnet")
+                    }
+                }
+            }
             .navigationDestination(for: FeaturedHeroItem.self) { item in
                 iOSDetailView(id: item.id, type: item.type, title: item.name)
             }
+            #if os(iOS)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Movies or series")
+            #else
             .searchable(text: $query, prompt: "Movies or series")
+            #endif
             .searchSuggestions {
                 ForEach(suggestionTitles, id: \.self) { title in
                     Text(title).searchCompletion(title)
@@ -449,7 +453,10 @@ struct iOSSearchView: View {
                 core.suggestSearch(query)
                 core.search(query)
             }
-            .onAppear { core.loadSearchSuggestions() }
+            .onAppear {
+                core.loadSearchSuggestions()
+                if searchDebouncePending { scheduleSearch(query) }
+            }
             .onChange(of: query) { value in scheduleSearch(value) }   // iOS 16 single-param onChange
             .onDisappear { searchTask?.cancel() }
             .sheet(isPresented: $showOpenLink, onDismiss: {
@@ -477,8 +484,16 @@ struct iOSSearchView: View {
     /// line. Gating at ≥2 chars stops a single-char query showing a misleading "No results".
     @ViewBuilder private var results: some View {
         if !hasSearchQuery {
-            ContentUnavailableViewCompat(title: "Search", systemImage: "magnifyingglass",
-                message: "Search across everything your add-ons cover.").frame(minHeight: 360)
+            if let row = core.boardRows.first(where: { !$0.items.isEmpty && $0.type == "movie" }) {
+                Text(row.title).font(Theme.Typography.sectionTitle).padding(.horizontal, Theme.Space.md)
+                PosterGrid(items: row.items.prefix(15).map {
+                    RailItem(id: $0.id, type: $0.type, name: $0.name, poster: $0.poster,
+                             progress: 0, background: $0.background)
+                }, onTap: { path.append(FeaturedHeroItem.from(rail: $0)) }, menu: .catalog)
+            } else {
+                ContentUnavailableViewCompat(title: "Find a title", systemImage: "magnifyingglass",
+                    message: "Search movies and series across your add-ons.").frame(minHeight: 240)
+            }
         } else if core.searchResults.isEmpty {
             ContentUnavailableViewCompat(
                 title: isWaitingForCurrentQuery ? "Searching…" : "No results",
@@ -556,12 +571,8 @@ struct iOSSearchView: View {
     }
 }
 
-/// Discover, driven by the stremio-core engine (CatalogWithFilters): type, catalog, and genre
-/// chips carrying the engine's own request, dispatched back on tap, over a poster grid — under the
-/// interactive featured hero (shown once a catalog has loaded).
+/// Keep the full-bleed artwork and grid in sync with both catalog and local filters.
 struct iOSDiscoverView: View {
-    /// True only when this is the visible tab — gates the macOS window-titlebar wordmark (#46).
-    var isActive: Bool = true
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var account: StremioAccount
     @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
@@ -569,51 +580,35 @@ struct iOSDiscoverView: View {
     @StateObject private var hero = FeaturedHeroModel()
     @State private var path: [FeaturedHeroItem] = []
 
-    /// The hero pool: the first few items of the currently selected catalog. Catalog metas carry their
-    /// own `background` + preview fields, so the hero is rich immediately and enriches for logo/trailer.
-    private var heroCandidates: [FeaturedHeroItem] {
-        (core.discover?.items.prefix(5).map(FeaturedHeroItem.from(meta:))) ?? []
-    }
+    @Environment(\.browseLayout) private var layout
+    @State private var filters = DiscoveryFilters()
 
     var body: some View {
-        NavigationStack(path: $path) {
+        let items = filters.apply(core.discover?.items ?? [])
+        let candidates = items.prefix(5).map(FeaturedHeroItem.from(meta:))
+        return NavigationStack(path: $path) {
             ScrollView {
-                // LazyVStack (not VStack): a vertical ScrollView proposes the viewport width, but a
-                // plain VStack sizes to its WIDEST child — and the nested horizontal chip ScrollViews
-                // below let it adopt their (wider-than-screen) content width, pushing the whole column
-                // off-axis so the hero + chips + grid render shifted-left and clipped on both edges
-                // (the intermittent beta7 "weird viewport" on Discover/Library). LazyVStack is greedy
-                // on the cross axis — it always takes the full viewport width — so it can't overflow.
-                // Home already uses LazyVStack and never exhibited the shift.
-                LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
+                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
                     if let discover = core.discover {
-                        // Hero is an ambient billboard scroll-header above the chips + grid, shown once
-                        // a catalog has loaded; its Play / Trailer buttons stay tappable. It fades
-                        // cleanly into the chip rows below — no negative overlap, so the filter pills
-                        // no longer ride up into the hero's title/synopsis band (#52, #7).
-                        FeaturedHeroView(model: hero, onOpen: { path.append($0) })
-                        // The filter rows are their own vertically-stacked band: each chip row gets its
-                        // own line with consistent spacing so a row's pills can never be drawn on top
-                        // of the row above it (#7).
-                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            chipScroll { ForEach(discover.selectable.types) { t in
-                                Button(t.type.capitalized) { core.selectDiscover(t.request) }
-                                    .buttonStyle(ChipButtonStyle(selected: t.selected)) } }
-                            chipScroll { ForEach(discover.selectable.catalogs) { c in
-                                Button(c.catalog) { core.selectDiscover(c.request) }
-                                    .buttonStyle(ChipButtonStyle(selected: c.selected)) } }
-                            if let genre = discover.selectable.extra.first(where: { $0.name.caseInsensitiveCompare("genre") == .orderedSame }),
-                               !genre.options.isEmpty {
-                                chipScroll { ForEach(genre.options) { o in
-                                    Button(o.label) { core.selectDiscover(o.request) }
-                                        .buttonStyle(ChipButtonStyle(selected: o.selected)) } }
-                            }
+                        if !items.isEmpty {
+                            FeaturedHeroView(model: hero, onOpen: { path.append($0) }, extendsArtwork: true)
+                                .padding(.top, -layout.safeArea.top)
+                        } else {
+                            Color.clear.frame(height: 12)
                         }
-                        PosterGrid(items: discover.items.map {
-                            RailItem(id: $0.id, type: $0.type, name: $0.name, poster: $0.poster, progress: 0,
-                                     background: $0.background, description: $0.description,
-                                     releaseInfo: $0.releaseInfo, imdbRating: $0.imdbRating, genres: $0.genres)
-                        }, onTap: handleTap, onReachEnd: { core.loadDiscoverNextPage() })
+                        Section {
+                            PosterGrid(items: items.map {
+                                RailItem(id: $0.id, type: $0.type, name: $0.name, poster: $0.poster, progress: 0,
+                                         background: $0.background, description: $0.description,
+                                         releaseInfo: $0.releaseInfo, imdbRating: $0.imdbRating, genres: $0.genres)
+                            }, onTap: handleTap, onReachEnd: filters.active ? nil : { core.loadDiscoverNextPage() })
+                            DiscoveryFooter(discover: discover, empty: items.isEmpty, filters: $filters,
+                                            more: core.loadDiscoverNextPage)
+                        } header: {
+                            DiscoveryControls(options: discover.selectable, filters: $filters,
+                                              inset: layout.inset, select: core.selectDiscover)
+                                .background(Theme.Palette.canvas)
+                        }
                     } else if account.isSignedIn {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 100)
                     } else {
@@ -621,29 +616,26 @@ struct iOSDiscoverView: View {
                             message: "Sign in to browse your add-ons' catalogs.").frame(minHeight: 420)
                     }
                 }
-                .padding(.top, core.discover != nil ? 0 : Theme.Space.md)
                 .padding(.bottom, Theme.Space.md)
-                // Pin the column to the viewport width. The adaptive PosterGrid can report an over-wide
-                // ideal that the LazyVStack adopts (LazyVStack is NOT inherently viewport-pinned as the
-                // note above assumed), shifting the hero/chips/grid off the left edge — the Discover
-                // clipping report. Home has only self-bounding horizontal rails, so it never needed this.
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .id(DiscoverySelection(core.discover?.selectable, filters))
             .scrollDismissesHeroRotation(model: hero)
             .background(Theme.Palette.canvas.ignoresSafeArea())
-            .stremioWordmarkTitle("Discover", isActive: isActive)
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            // Reserve the status bar for pinned controls while letting the hero draw behind it.
+            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: layout.safeArea.top) }
+            .ignoresSafeArea(.container, edges: .top)
+            #endif
             .navigationDestination(for: FeaturedHeroItem.self) { item in
                 iOSDetailView(id: item.id, type: item.type, title: item.name)
             }
             .onAppear { if core.discover == nil { core.loadDiscover() } }
         }
-        .onAppear {
-            FeaturedHeroModel.configureMetaSources(core.addons)
-            hero.seed(heroCandidates, reduceMotion: reduceMotion)
-        }
-        // The grid changes whenever a different type/catalog/genre is selected, which bumps revision —
-        // reseed so the hero pool tracks the visible catalog.
-        .onChange(of: core.revision) { _ in hero.seed(heroCandidates, reduceMotion: reduceMotion) }
+        .onAppear { hero.seed(candidates, reduceMotion: reduceMotion) }
+        .onChange(of: candidates) { hero.seed($0, reduceMotion: reduceMotion) }
+        .onChange(of: reduceMotion) { hero.seed(candidates, reduceMotion: $0) }
         .onDisappear { hero.stop() }
     }
 
@@ -653,12 +645,7 @@ struct iOSDiscoverView: View {
         path.append(FeaturedHeroItem.from(rail: item))
     }
 
-    private func chipScroll<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Space.sm) { content() }
-                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
-        }
-    }
+
 }
 
 /// One catalog row's tappable poster. Beyond the poster + progress the card needs, it carries the
@@ -720,20 +707,23 @@ extension View {
     @ViewBuilder func iOSPlayerCover(_ launch: Binding<iOSPlayerLaunch?>,
                                      account: StremioAccount) -> some View {
         platformFullScreenPlayerCover(item: launch) { item in
+            let save: (Double, Double) -> Void = { [account] position, duration in
+                guard let meta = item.meta else { return }
+                if item.url.isFileURL {
+                    OfflineStore.shared.remember(item.url, profile: ProfileStore.shared.activeID,
+                                                 position: position, duration: duration)
+                } else {
+                    Task { [weak account] in
+                        await account?.saveProgress(for: meta, positionSeconds: position, durationSeconds: duration)
+                    }
+                }
+            }
             PlayerScreen(
                 url: item.url, title: item.title, headers: item.headers, resumeSeconds: item.resume,
                 recordMeta: item.meta, recordQualityText: item.qualityText, recordIsTorrent: item.isTorrent,
-                onProgress: { pos, dur in
-                    guard let meta = item.meta else { return }
-                    Task { [weak account] in await account?.saveProgress(for: meta, positionSeconds: pos, durationSeconds: dur) }
-                },
-                onSeek: { pos, dur in
-                    guard let meta = item.meta else { return }
-                    Task { [weak account] in await account?.saveProgress(for: meta, positionSeconds: pos, durationSeconds: dur) }
-                },
+                onProgress: save, onSeek: save,
                 onClose: { launch.wrappedValue = nil }
             )
-            .ignoresSafeArea()
         }
     }
 }
@@ -802,10 +792,10 @@ private struct iOSOpenLinkView: View {
                 .textFieldStyle(.roundedBorder)
             HStack(spacing: Theme.Space.md) {
                 Button(working ? "Working…" : "Play") { play() }
-                    .buttonStyle(PrimaryActionStyle())
+                    .primaryActionButton()
                     .disabled(working || input.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button("Cancel") { resolveTask?.cancel(); dismiss() }
-                    .buttonStyle(ChipButtonStyle(selected: false))
+                    .actionChip()
             }
             if let status {
                 Text(status)
@@ -968,9 +958,8 @@ private struct PosterGrid: View {
     /// The grid stays generic; the caller decides whether and what to load next. nil = no pagination.
     var onReachEnd: (() -> Void)? = nil
     @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
-    // Center the adaptive tracks so the cards distribute evenly across the available width instead of
-    // packing to the leading edge. Min track matches the 120pt card + a little breathing room.
-    private let columns = [GridItem(.adaptive(minimum: 116), spacing: Theme.Space.sm, alignment: .center)]
+    @Environment(\.browseLayout) private var layout
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: layout.gridMinimum), spacing: 12)] }
     var body: some View {
         LazyVGrid(columns: columns, alignment: .center, spacing: Theme.Space.md) {
             ForEach(items) { item in
@@ -990,11 +979,12 @@ private struct PosterGrid: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Theme.Space.md)
+        .padding(.horizontal, layout.inset)
     }
 }
 
 private struct PosterRail: View {
+    @Environment(\.browseLayout) private var layout
     let title: String
     let items: [RailItem]
     let onTap: (RailItem) -> Void
@@ -1003,23 +993,35 @@ private struct PosterRail: View {
     @EnvironmentObject private var theme: ThemeManager   // observe textScale so Theme.Typography repaints live
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            Text(title).font(Theme.Typography.cardTitle).foregroundStyle(Theme.Palette.textPrimary)
-                .padding(.horizontal, Theme.Space.md)
+            Text(title).font(Theme.Typography.sectionTitle).foregroundStyle(Theme.Palette.textPrimary)
+                .padding(.horizontal, layout.inset)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: Theme.Space.sm) {
                     ForEach(items) { item in
                         Button { onTap(item) } label: {
-                            PosterCardiOS(id: item.id, name: item.name, poster: item.poster,
-                                          progress: item.progress, menu: menu)
+                            if menu == .continueWatching {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ResumeArtwork(background: FeaturedHeroItem.from(rail: item).backdrop,
+                                                  poster: item.poster, progress: item.progress, width: layout.resumeWidth,
+                                                  canResume: LastStreamStore.entry(for: item.id, profileID: ProfileStore.shared.activeID) != nil)
+                                    Text(item.name).font(Theme.Typography.cardTitle).lineLimit(1)
+                                        .frame(width: layout.resumeWidth, alignment: .leading)
+                                }
+                                .modifier(PosterContextMenu(id: item.id, menu: menu))
+                            } else {
+                                PosterCardiOS(id: item.id, name: item.name, poster: item.poster,
+                                              progress: item.progress, menu: menu)
+                                    .frame(width: layout.posterWidth)
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardFocusStyle(scale: 1.025))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(item.name)
                         .accessibilityHint("Opens details")
                         .accessibilityValue(item.progress > 0 ? "\(Int(item.progress * 100)) percent watched" : "")
                     }
                 }
-                .padding(.horizontal, Theme.Space.md)
+                .padding(.horizontal, layout.inset)
             }
         }
     }
@@ -1043,30 +1045,26 @@ private struct PosterCardiOS: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .bottom) {
-                AsyncImage(url: URL(string: poster ?? "")) { phase in
-                    switch phase {
-                    case .success(let img): img.resizable().aspectRatio(2/3, contentMode: .fill)
-                    default: Theme.Palette.surface1
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            Theme.Palette.surface1
+                .aspectRatio(2 / 3, contentMode: .fit)
+                .overlay {
+                    AsyncImage(url: poster.flatMap(URL.init(string:))) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() }
+                        else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
                     }
                 }
-                .frame(width: 120, height: 180)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                if progress > 0.01 {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Rectangle().fill(.black.opacity(0.4))
-                            Rectangle().fill(Theme.Palette.accent).frame(width: geo.size.width * progress)
-                        }
+                .overlay(alignment: .bottom) {
+                    if progress > 0.01 {
+                        ProgressView(value: min(progress, 1)).tint(.white).padding(8)
                     }
-                    .frame(height: 4)
                 }
-            }
-            .frame(width: 120, height: 180)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(.white.opacity(0.12)))
             Text(name)
                 .font(Theme.Typography.label)
                 .foregroundStyle(Theme.Palette.textSecondary)
-                .lineLimit(1).frame(width: 120, alignment: .leading)
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -1137,40 +1135,13 @@ private struct PosterContextMenu: ViewModifier {
 // MARK: - Browse-screen chrome helpers (#46 wordmark, #53 scroll quiets the ambient hero)
 
 extension View {
-    /// The accent-tinted brand wordmark in the navigation bar's principal slot — warm-white "Stremio"
-    /// with an ember "X", in the serif wordmark face — replacing the plain stock `.navigationTitle`
-    /// that fell back to flat white in dark mode (#46). Mirrors the tvOS `HomeView.header` wordmark.
-    /// The `pageTitle` is kept only as the bar's inline accessibility identity (and back-button
-    /// context); the visible principal item is always the wordmark, applied across Home / Discover /
-    /// Library / Search so the brand reads consistently.
-    /// `isActive` is the macOS guard: a `.principal` item is hoisted into the shared window titlebar,
-    /// and all seven tab screens stay mounted at once (opacity-switched to preserve state), so without
-    /// this gate every browse screen stamps its own wordmark and they tile ("StremioX"×4). The
-    /// conditional lives *inside* `@ToolbarContentBuilder` — branching the whole view instead would
-    /// change the NavigationStack's structural identity and reset its scroll/path on every tab switch.
-    func stremioWordmarkTitle(_ pageTitle: String, isActive: Bool = true) -> some View {
-        navigationTitle(pageTitle)
+    fileprivate func visiblePage(_ visible: Bool) -> some View {
+        opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
+    }
+
+    func browseTitle(_ pageTitle: String, isActive: Bool = true) -> some View {
+        navigationTitle(isActive ? pageTitle : "")
             .navigationBarTitleDisplayModeInlineCompat()
-            .toolbar {
-                if isActive {
-                    ToolbarItem(placement: .principal) {
-                        HStack(spacing: 0) {
-                            Text("Stremio").foregroundStyle(Theme.Palette.textPrimary)
-                            Text("X").foregroundStyle(Theme.Palette.accent)
-                        }
-                        .font(Theme.Typography.wordmark)
-                        // macOS hoists the principal item into the unified titlebar and wraps it in a
-                        // system capsule sized to the text's LAYOUT width — but a bold New York (serif)
-                        // wordmark's ink overshoots that box (S side-bearing + X/o terminals), so it
-                        // spilled past the pill. fixedSize stops the bar squeezing it; the horizontal
-                        // padding widens the measured bounds so the capsule clears the serif overhang.
-                        .fixedSize()
-                        .padding(.horizontal, Theme.Space.xs)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityLabel("StremioX")
-                    }
-                }
-            }
     }
 
     /// A scroll/drag on a browse screen quiets the ambient hero rotation; the model resumes it after a
@@ -1208,7 +1179,7 @@ struct ContentUnavailableViewCompat: View {
             Text(message).font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
                 .multilineTextAlignment(.center)
             if let cta {
-                Button(cta.title, action: cta.action).buttonStyle(PrimaryActionStyle())
+                Button(cta.title, action: cta.action).primaryActionButton()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

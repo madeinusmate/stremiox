@@ -32,7 +32,7 @@ WATCHDOG_INTERVAL_MS=1000
 
 # --- pick a node runtime: prefer the bundled one (faithful), else PATH node -------
 NODE=""
-for cand in app/build/*/Build/Products/*/StremioXMac.app/Contents/Resources/node-darwin-arm64; do
+for cand in app/build/*/Build/Products/*/iStremio.app/Contents/Resources/node-darwin-arm64 app/build/*/Build/Products/*/StremioXMac.app/Contents/Resources/node-darwin-arm64; do
   [ -x "$cand" ] && NODE="$cand" && break
 done
 [ -z "$NODE" ] && NODE="$(command -v node || true)"

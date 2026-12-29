@@ -32,7 +32,7 @@ enum NodeServer {
     static func startIfNeeded() {
         guard !started else { return }
         guard let serverJs = Bundle.main.path(forResource: "server", ofType: "js") else {
-            NSLog("StremioX: server.js not found in bundle, streaming server disabled")
+            NSLog("iStremio: server.js not found in bundle, streaming server disabled")
             return
         }
         started = true
@@ -242,12 +242,12 @@ enum NodeServer {
         let keptTail = prior.count > 48_000 ? String(prior.suffix(48_000)) : prior
         try? (keptTail + "\n===== BOOT =====\n").write(toFile: logPath, atomically: true, encoding: .utf8)
 
-        NSLog("StremioX: starting node streaming server (HOME=\(caches), log=\(logPath))")
+        NSLog("iStremio: starting node streaming server (HOME=\(caches), log=\(logPath))")
         var argv: [UnsafeMutablePointer<CChar>?] =
             [strdup("node"), strdup("-r"), strdup(preloadPath), strdup(scriptPath), nil]
         let rc = node_start(4, &argv)
         exitCode = rc
-        NSLog("StremioX: node server exited rc=\(rc)")
+        NSLog("iStremio: node server exited rc=\(rc)")
     }
 
     /// JSON-encode a string for safe embedding in the preload JS literal.

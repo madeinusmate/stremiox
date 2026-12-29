@@ -103,18 +103,18 @@ jobs:
       - name: Package the IPAs
         run: |
           mkdir -p out/full/Payload out/lite/Payload out/ios/Payload
-          cp -R app/build/ci/Build/Products/Release-appletvos/StremioXTV.app out/full/Payload/
-          cp -R app/build/ci-lite/Build/Products/Release-appletvos/StremioXTVLite.app out/lite/Payload/
-          cp -R app/build/ci-ios/Build/Products/Release-iphoneos/StremioXiOSNative.app out/ios/Payload/
+          cp -R app/build/ci/Build/Products/Release-appletvos/iStremio.app out/full/Payload/
+          cp -R app/build/ci-lite/Build/Products/Release-appletvos/iStremio.app out/lite/Payload/
+          cp -R app/build/ci-ios/Build/Products/Release-iphoneos/iStremio.app out/ios/Payload/
           (cd out/full && zip -qry ../StremioX-tvOS-ci.ipa Payload)
           (cd out/lite && zip -qry ../StremioX-tvOS-lite-ci.ipa Payload)
           (cd out/ios && zip -qry ../StremioX-iOS-ci.ipa Payload)
           # macOS: an UNSIGNED arm64 app shows "damaged and can't be opened", so ad-hoc sign it
           # (every nested binary gets a valid signature -> the kernel will run it), then zip the
-          # bundle as StremioXMac.app. Shipped as a zip so the documented run step (unzip ->
+          # bundle as iStremio.app. Shipped as a zip so the documented run step (unzip ->
           # xattr + codesign) works copy-paste. We can't notarize without an Apple Developer ID, so a
           # downloaded build is still quarantined -- the release notes give the one-time fix.
-          MAC_APP="app/build/ci-mac/Build/Products/Release/StremioXMac.app"
+          MAC_APP="app/build/ci-mac/Build/Products/Release/iStremio.app"
           codesign --force --deep --sign - "$MAC_APP"
           codesign -dv "$MAC_APP" 2>&1 | sed -n '1,3p' || true
           ditto -c -k --keepParent "$MAC_APP" out/StremioX-macOS-ci.zip

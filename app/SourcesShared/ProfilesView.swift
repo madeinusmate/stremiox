@@ -67,8 +67,9 @@ struct ProfilePickerView: View {
     var body: some View {
         ZStack {
             Theme.Palette.canvas.ignoresSafeArea()
-            VStack(spacing: Theme.Space.xxl) {
+            VStack(spacing: ProfileDimensions.gap) {
                 Text("Who's watching?")
+                    .lineLimit(1).minimumScaleFactor(0.6)
                     .font(Theme.Typography.hero)
                     .foregroundStyle(Theme.Palette.textPrimary)
                 // Touch: scroll horizontally so 3+ cards (230pt each) don't overflow + clip both edges
@@ -104,7 +105,7 @@ struct ProfilePickerView: View {
     }
 
     private var profileCards: some View {
-        HStack(alignment: .top, spacing: Theme.Space.xl) {
+        HStack(alignment: .top, spacing: ProfileDimensions.gap) {
             ForEach(store.profiles) { profile in
                 ProfileCard(profile: profile, isCurrent: profile.id == store.activeID) {
                     pick(profile)
@@ -173,10 +174,10 @@ struct PinGateOverlay: View {
                     Button("Unlock") {
                         if profile.pinMatches(input) { onUnlock() } else { wrong = true }
                     }
-                    .buttonStyle(PrimaryActionStyle())
+                    .primaryActionButton()
                     .disabled(input.count != 4)
                     Button("Cancel", action: onCancel)
-                        .buttonStyle(ChipButtonStyle(selected: false))
+                        .actionChip()
                 }
             }
             .padding(Theme.Space.xxl)
@@ -218,7 +219,7 @@ private struct ProfileCardContent: View {
                 Circle().fill(accent.opacity(focused ? 0.5 : 0.24))
                 Circle().strokeBorder(focused ? Theme.Palette.textPrimary : accent.opacity(0.7),
                                       lineWidth: focused ? 6 : 3)
-                Text(profile.avatar).font(.system(size: 88, weight: .bold))
+                Text(profile.avatar).font(.system(size: ProfileDimensions.avatar * 0.44, weight: .bold))
                 if profile.hasPin {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 24, weight: .bold))
@@ -236,14 +237,14 @@ private struct ProfileCardContent: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
             }
-            .frame(width: 200, height: 200)
+            .frame(width: ProfileDimensions.avatar, height: ProfileDimensions.avatar)
             .shadow(color: focused ? accent.opacity(0.55) : .clear, radius: 34, y: 6)
             Text(profile.name)
                 .font(focused ? Theme.Typography.cardTitle : Theme.Typography.label)
                 .foregroundStyle(focused ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
                 .lineLimit(1)
         }
-        .frame(width: 230)
+        .frame(width: ProfileDimensions.avatar + 24)
         .animation(Theme.Motion.focus, value: focused)
     }
 }
@@ -258,15 +259,15 @@ private struct AddProfileCard: View {
                 ZStack {
                     Circle().fill(Theme.Palette.surface1)
                     Image(systemName: "plus")
-                        .font(.system(size: 64, weight: .medium))
+                        .font(.system(size: ProfileDimensions.avatar * 0.32, weight: .medium))
                         .foregroundStyle(Theme.Palette.textSecondary)
                 }
-                .frame(width: 200, height: 200)
+                .frame(width: ProfileDimensions.avatar, height: ProfileDimensions.avatar)
                 Text("Add Profile")
                     .font(Theme.Typography.label)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
-            .frame(width: 230)
+            .frame(width: ProfileDimensions.avatar + 24)
         }
         .buttonStyle(CardFocusStyle())
     }
@@ -324,7 +325,7 @@ struct ProfileEditorView: View {
                     row("Avatar") {
                         ForEach(Self.avatars, id: \.self) { emoji in
                             Button(emoji) { draft.avatar = emoji; customAvatar = "" }
-                                .buttonStyle(ChipButtonStyle(selected: draft.avatar == emoji))
+                                .actionChip(selected: draft.avatar == emoji)
                         }
                     }
                     HStack(spacing: Theme.Space.md) {
@@ -349,7 +350,7 @@ struct ProfileEditorView: View {
 
                     // ThemeAccentPicker / ThemeBackgroundPicker live in SourcesTV/SettingsView.swift
                     // (not compiled into iOS/macOS). On tvOS use them verbatim; on iOS/macOS use the
-                    // file-local equivalents below, built from the same shared ChipButtonStyle.
+                    // file-local equivalents below, built from the same shared chip style.
                     #if os(tvOS)
                     ThemeAccentPicker(selection: $draft.accentID).profileFocusSection()
                     ThemeBackgroundPicker(oled: $draft.oled).profileFocusSection()
@@ -367,9 +368,9 @@ struct ProfileEditorView: View {
                     } else {
                         row("Account") {
                             Button("Shared account") { draft.usesOwnAccount = false }
-                                .buttonStyle(ChipButtonStyle(selected: !draft.usesOwnAccount))
+                                .actionChip(selected: !draft.usesOwnAccount)
                             Button("Its own account") { draft.usesOwnAccount = true }
-                                .buttonStyle(ChipButtonStyle(selected: draft.usesOwnAccount))
+                                .actionChip(selected: draft.usesOwnAccount)
                         }
                         if draft.usesOwnAccount {
                             Text(draft.email.map { "Signed in as \($0)" }
@@ -394,19 +395,19 @@ struct ProfileEditorView: View {
                             }
                         if draft.hasPin {
                             Button("Remove PIN") { draft.pin = nil; pinText = "" }
-                                .buttonStyle(ChipButtonStyle(selected: false))
+                                .actionChip()
                         }
                     }
 
                     HStack(spacing: Theme.Space.md) {
                         Button("Save") { save() }
-                            .buttonStyle(PrimaryActionStyle())
+                            .primaryActionButton()
                             .disabled(!canSave)
                         Button("Cancel") { dismiss() }
-                            .buttonStyle(ChipButtonStyle(selected: false))
+                            .actionChip()
                         if !isNew && store.profiles.count > 1 {
                             Button("Delete Profile", role: .destructive) { confirmDelete = true }
-                                .buttonStyle(ChipButtonStyle(selected: false))
+                                .actionChip()
                         }
                     }
                     .padding(.top, Theme.Space.md)
@@ -443,7 +444,7 @@ struct ProfileEditorView: View {
                 Text("Switch to \(original.name) first (Settings, Profiles, Switch Profile), then edit its settings.")
                     .font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
                     .multilineTextAlignment(.center).frame(maxWidth: 640)
-                Button("OK") { dismiss() }.buttonStyle(PrimaryActionStyle())
+                Button("OK") { dismiss() }.primaryActionButton()
             }
             .padding(Theme.Space.xxl)
             .background(Theme.Palette.surface1,
@@ -488,7 +489,7 @@ struct ProfileEditorView: View {
 //
 // The tvOS picker types (ThemeAccentPicker / ThemeBackgroundPicker) live in SourcesTV and are not
 // compiled into the iOS / macOS targets. These file-local equivalents mirror their behaviour for
-// the profile editor on touch and Mac, built from the same shared ChipButtonStyle / CardFocusStyle.
+// the profile editor on touch and Mac, built from the same shared chip and card styles.
 private struct ProfileAccentPicker: View {
     @Binding var selection: String
 
@@ -524,11 +525,21 @@ private struct ProfileBackgroundPicker: View {
             Text("Background").font(Theme.Typography.cardTitle).foregroundStyle(Theme.Palette.textPrimary)
             HStack(spacing: Theme.Space.sm) {
                 Button("Warm") { oled = false }
-                    .buttonStyle(ChipButtonStyle(selected: !oled))
+                    .actionChip(selected: !oled)
                 Button("OLED Black") { oled = true }
-                    .buttonStyle(ChipButtonStyle(selected: oled))
+                    .actionChip(selected: oled)
             }
         }
     }
 }
 #endif
+
+private enum ProfileDimensions {
+    #if os(tvOS)
+    static let avatar: CGFloat = 196
+    static let gap: CGFloat = 44
+    #else
+    static let avatar: CGFloat = 108
+    static let gap: CGFloat = 16
+    #endif
+}

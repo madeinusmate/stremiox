@@ -54,7 +54,7 @@ final class ThemeManager: ObservableObject {
     private static let textScaleKey = "stremiox.theme.textScale"
 
     private init() {
-        accentID = UserDefaults.standard.string(forKey: Self.accentKey) ?? "ember"
+        accentID = UserDefaults.standard.string(forKey: Self.accentKey) ?? "silver"
         oled = UserDefaults.standard.bool(forKey: Self.oledKey)
         let saved = UserDefaults.standard.object(forKey: Self.textScaleKey) as? Double
         textScale = saved.map { min(max($0, Self.textScaleRange.lowerBound), Self.textScaleRange.upperBound) } ?? 1.0
@@ -68,8 +68,9 @@ final class ThemeManager: ObservableObject {
         textScale = (next * 100).rounded() / 100
     }
 
-    /// Eight curated accents. Ember is the default and matches the original ember design.
+    /// Existing profiles retain their chosen accent.
     static let accents: [AccentOption] = [
+        AccentOption(id: "silver", label: "Silver", base: .white, bright: themeRGB(0.92, 0.94, 1)),
         AccentOption(id: "ember",   label: "Ember",   base: themeRGB(0.949, 0.471, 0.294), bright: themeRGB(1.000, 0.569, 0.388)),
         AccentOption(id: "ocean",   label: "Ocean",   base: themeRGB(0.298, 0.565, 0.886), bright: themeRGB(0.435, 0.690, 0.984)),
         AccentOption(id: "forest",  label: "Forest",  base: themeRGB(0.376, 0.706, 0.443), bright: themeRGB(0.478, 0.831, 0.553)),
@@ -112,8 +113,8 @@ final class ThemeManager: ObservableObject {
 
     // Chrome: a dark near-black tinted toward the accent's hue (so "Warm" now follows the accent —
     // Ocean reads cool, Forest green, Mono near-neutral), or true black for OLED / AMOLED panels.
-    var canvas: Color   { oled ? themeRGB(0, 0, 0)             : tintedDark(0.085) }
-    var surface1: Color { oled ? themeRGB(0.055, 0.055, 0.057) : tintedDark(0.130) }
+    var canvas: Color   { oled ? themeRGB(0, 0, 0)             : tintedDark(0.045) }
+    var surface1: Color { oled ? themeRGB(0.055, 0.055, 0.057) : tintedDark(0.115) }
     var surface2: Color { oled ? themeRGB(0.094, 0.094, 0.098) : tintedDark(0.175) }
     var surface3: Color { oled ? themeRGB(0.141, 0.141, 0.149) : tintedDark(0.225) }
     var hairline: Color { oled ? themeRGB(0.196, 0.196, 0.204) : tintedDark(0.260) }
@@ -133,6 +134,6 @@ final class ThemeManager: ObservableObject {
         }
         rgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
         #endif
-        return Color(hue: Double(h), saturation: min(Double(s) * 0.5, 0.34), brightness: brightness)
+        return Color(hue: Double(h), saturation: min(Double(s) * 0.18, 0.13), brightness: brightness)
     }
 }

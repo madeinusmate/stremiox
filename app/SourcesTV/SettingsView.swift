@@ -27,23 +27,31 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.lg) {
+            HStack(spacing: Theme.Space.xxl) {
+                VStack(alignment: .leading, spacing: Theme.Space.md) {
                     Text("Settings").screenTitleStyle()
-                    profilesSection
-                    accountSection
-                    playbackSection
-                    streamsSection
-                    serverSection
-                    appearanceSection
-                    audioSubtitleSection
-                    subtitleSection
-                    aboutSection
+                    Text(account.email ?? "This Apple TV")
+                        .font(Theme.Typography.body).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, Theme.Space.screenEdge)
-                .padding(.vertical, Theme.Space.xl)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: 520, alignment: .leading)
+                ScrollView {
+                    VStack(spacing: Theme.Space.sm) {
+                        preference("Profiles & Account", "person.2.fill") { profilesSection; accountSection }
+                        DownloadsLink()
+                        NavigationLink { AddonsView() } label: {
+                            Label("Add-ons", systemImage: "puzzlepiece.extension.fill").frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        preference("Playback", "play.rectangle.fill") { playbackSection }
+                        preference("Sources & Server", "network") { streamsSection; serverSection }
+                        preference("Audio & Subtitles", "captions.bubble.fill") { audioSubtitleSection; subtitleSection }
+                        preference("Appearance", "paintpalette.fill") { appearanceSection }
+                        preference("About", "info.circle.fill") { aboutSection }
+                    }
+                    .padding(Theme.Space.xl)
+                }
+                .frame(maxWidth: 880)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.Palette.canvas.ignoresSafeArea())
         }
         // Track-language and subtitle-style edits belong to the ACTIVE profile: fold every
@@ -95,21 +103,21 @@ struct SettingsView: View {
                                 if profile.hasPin { Image(systemName: "lock.fill") }
                             }
                         }
-                        .buttonStyle(ChipButtonStyle(selected: profile.id == profiles.activeID))
+                        .actionChip(selected: profile.id == profiles.activeID)
                     }
                     Button {
                         editingProfile = UserProfile(name: "", avatar: "🎬", accentID: theme.accentID)
                     } label: {
                         Label("Add Profile", systemImage: "plus")
                     }
-                    .buttonStyle(ChipButtonStyle())
+                    .actionChip()
                     if profiles.profiles.count > 1 {
                         Button {
                             profiles.pickedThisLaunch = false   // re-presents the launch picker
                         } label: {
                             Label("Switch Profile", systemImage: "person.2.fill")
                         }
-                        .buttonStyle(ChipButtonStyle())
+                        .actionChip()
                     }
                 }
                 .padding(.vertical, Theme.Space.xs / 2)
@@ -139,13 +147,13 @@ struct SettingsView: View {
                     Button { account.signOut(); core.logOut() } label: {
                         Label("Log Out", systemImage: "rectangle.portrait.and.arrow.right")
                     }
-                    .buttonStyle(ChipButtonStyle(selected: true, accent: Theme.Palette.danger, accentText: Theme.Palette.danger))
+                    .actionChip(destructive: true)
                 }
             } else {
                 NavigationLink { LoginView(account: account) } label: {
                     Label("Sign in to your Stremio account", systemImage: "person.crop.circle")
                 }
-                .buttonStyle(PrimaryActionStyle())
+                .primaryActionButton()
             }
         }
     }
@@ -250,8 +258,8 @@ struct SettingsView: View {
                 Button { showRestartConfirm = true } label: {
                     Label("Restart App", systemImage: "arrow.clockwise.circle")
                 }
-                .buttonStyle(ChipButtonStyle())
-                .confirmationDialog("Restart StremioX?", isPresented: $showRestartConfirm, titleVisibility: .visible) {
+                .actionChip()
+                .confirmationDialog("Restart iStremio?", isPresented: $showRestartConfirm, titleVisibility: .visible) {
                     Button("Quit Now", role: .destructive) {
                         DiagnosticsLog.logSync("app", "user requested app restart from Settings")
                         exit(0)
@@ -265,7 +273,7 @@ struct SettingsView: View {
                 } label: {
                     Label("Configure server", systemImage: "server.rack")
                 }
-                .buttonStyle(PrimaryActionStyle())
+                .primaryActionButton()
             }
         }
     }
@@ -351,7 +359,7 @@ struct SettingsView: View {
                                 } label: {
                                     Image(systemName: "chevron.up")
                                 }
-                                .buttonStyle(ChipButtonStyle(selected: false))
+                                .actionChip()
                                 .opacity(index == 0 ? 0.3 : 1)
                                 .disabled(index == 0)
                                 Button {
@@ -359,7 +367,7 @@ struct SettingsView: View {
                                 } label: {
                                     Image(systemName: "chevron.down")
                                 }
-                                .buttonStyle(ChipButtonStyle(selected: false))
+                                .actionChip()
                                 .opacity(index == sourcePrefs.typeOrder.count - 1 ? 0.3 : 1)
                                 .disabled(index == sourcePrefs.typeOrder.count - 1)
                             }
@@ -411,7 +419,7 @@ struct SettingsView: View {
                 HStack(spacing: Theme.Space.sm) {
                     ForEach(options, id: \.id) { opt in
                         Button { selection.wrappedValue = opt.id } label: { Text(opt.label) }
-                            .buttonStyle(ChipButtonStyle(selected: selection.wrappedValue == opt.id))
+                            .actionChip(selected: selection.wrappedValue == opt.id)
                     }
                 }
             }
@@ -435,7 +443,7 @@ struct SettingsView: View {
             Text(label).font(Theme.Typography.cardTitle).foregroundStyle(Theme.Palette.textPrimary)
             HStack(spacing: Theme.Space.md) {
                 Button(action: onMinus) { Image(systemName: "minus") }
-                    .buttonStyle(ChipButtonStyle(selected: false))
+                    .actionChip()
                     .disabled(value <= range.lowerBound + 0.001)
                     .opacity(value <= range.lowerBound + 0.001 ? 0.3 : 1)
                 Text("\(Int((value * 100).rounded()))%")
@@ -443,7 +451,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.Palette.textPrimary)
                     .frame(minWidth: 90)
                 Button(action: onPlus) { Image(systemName: "plus") }
-                    .buttonStyle(ChipButtonStyle(selected: false))
+                    .actionChip()
                     .disabled(value >= range.upperBound - 0.001)
                     .opacity(value >= range.upperBound - 0.001 ? 0.3 : 1)
             }
@@ -466,6 +474,7 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, Theme.Space.xs)
             }
+            infoRow("App", AppSupport.displayName)
             infoRow("Version", appVersion)
             infoRow("Player", "libmpv · MPVKit")
             infoRow("Server", "Stremio streaming server (nodejs-mobile)")
@@ -480,6 +489,23 @@ struct SettingsView: View {
     }
 
     // MARK: Section chrome
+
+    private func preference<Content: View>(_ title: String, _ icon: String,
+                                           @ViewBuilder content: @escaping () -> Content) -> some View {
+        NavigationLink {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.lg) {
+                    Text(title).screenTitleStyle()
+                    content()
+                }
+                .padding(Theme.Space.xl)
+                .frame(maxWidth: 1440, alignment: .leading)
+            }
+            .background(Theme.Palette.canvas.ignoresSafeArea())
+        } label: {
+            Label(title, systemImage: icon).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.md) {
@@ -574,9 +600,9 @@ struct ThemeBackgroundPicker: View {
             Text("Background").font(Theme.Typography.cardTitle).foregroundStyle(Theme.Palette.textPrimary)
             HStack(spacing: Theme.Space.sm) {
                 Button("Warm") { oled = false }
-                    .buttonStyle(ChipButtonStyle(selected: !oled))
+                    .actionChip(selected: !oled)
                 Button("OLED Black") { oled = true }
-                    .buttonStyle(ChipButtonStyle(selected: oled))
+                    .actionChip(selected: oled)
             }
         }
     }

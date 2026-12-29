@@ -1,19 +1,19 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
-    <img src="docs/logo-light.png" width="560" alt="StremioX">
+    <img src="docs/logo-light.png" width="560" alt="iStremio">
   </picture>
 </p>
 
-# StremioX
+# iStremio
 
 The modern, native Stremio client for Apple devices. Fully native apps for Apple TV, iPhone, iPad, and Mac, all built on stremio-core and the libmpv player. Desktop and Android are next.
 
 ## Why this exists
 
-Stremio is a great engine and a great protocol, and StremioX is built on it. But the Apple apps fell behind. Stremio's Apple TV, iPhone, and iPad builds stopped getting updates and went stale while the platform moved on, and the Apple TV option stayed feature limited. Apple users, and Apple TV users especially, were left on an old build.
+Stremio is a great engine and a great protocol, and iStremio is built on it. But the Apple apps fell behind. Stremio's Apple TV, iPhone, and iPad builds stopped getting updates and went stale while the platform moved on, and the Apple TV option stayed feature limited. Apple users, and Apple TV users especially, were left on an old build.
 
-StremioX picks that up and carries it forward. It is the modern, native, actively developed Stremio client for Apple devices, built on stremio-core (the same Rust engine the official apps use) and a real libmpv player, with no web wrapper. The aim is simple: the best Stremio experience on Apple hardware, and the foundation for the best one anywhere. It builds *on* Stremio with respect; it is not affiliated with anyone, and it takes nothing away.
+iStremio picks that up and carries it forward. It is the modern, native, actively developed Stremio client for Apple devices, built on stremio-core (the same Rust engine the official apps use) and a real libmpv player, with no web wrapper. The aim is simple: the best Stremio experience on Apple hardware, and the foundation for the best one anywhere. It builds *on* Stremio with respect; it is not affiliated with anyone, and it takes nothing away.
 
 One thing worth being straight about: I didn't hand-write the code. Claude (Anthropic's AI) wrote all of it. My part was the direction and the grind. I ran every build on my own devices, signed into my own account, kept finding the parts that were broken or felt off, and sent it back to redo until it was genuinely good enough to use every day. So this is "an AI wrote it and a real person beat it into shape," not a one-shot generated repo. A small but growing group of community contributors has since pitched in too (see Credits).
 
@@ -21,7 +21,7 @@ One thing worth being straight about: I didn't hand-write the code. Claude (Anth
 
 The Apple TV release ships in two flavors. Pick one; they are the same app otherwise, and your account, profiles, and settings are identical between them.
 
-| | **StremioX (Full)** | **StremioX Lite** |
+| | **iStremio (Full)** | **iStremio Lite** |
 |---|---|---|
 | File | `StremioX-tvOS-x.y.z.ipa` (~48 MB) | `StremioX-tvOS-lite-x.y.z.ipa` (~31 MB) |
 | Torrents and magnets | Yes, via the embedded streaming server | No, cannot play them at all |
@@ -133,7 +133,7 @@ Everything the apps do today (Apple TV shown; iPhone, iPad, and Mac are at parit
 - Audio language, subtitle language, and subtitle style follow the profile: set once per viewer, applied on switch, synced across devices. Requested by [heinzgruber](https://github.com/heinzgruber).
 - A profile can share the main account or sign into its own; switching keeps every session valid.
 - Sign in by scanning a QR code with your phone instead of typing a password with the remote; password sign-in stays as a fallback. Contributed by [OrigamiSpace](https://github.com/OrigamiSpace).
-- Profiles and their history are per-device for now; cross-device sync returns once StremioX has its own sync channel, planned on the roadmap.
+- Profiles and their history are per-device for now; cross-device sync returns once iStremio has its own sync channel, planned on the roadmap.
 
 **The rest**
 
@@ -161,7 +161,7 @@ Apple only runs apps signed by a valid identity, and what you sign with decides 
 
 1. Go to [signulous.com](https://www.signulous.com), buy a device registration, and follow their steps to register your iPhone, iPad, or Apple TV (for Apple TV they walk you through finding its UDID).
 2. Wait for the registration to be processed (usually under an hour, can take a few).
-3. Open their upload page, upload the StremioX IPA, and it appears in your personal library.
+3. Open their upload page, upload the iStremio IPA, and it appears in your personal library.
 4. On the device, open the install link they give you and install. On Apple TV, installation happens over the browser flow they provide.
 5. Signed for a year. When a new version ships, upload the new IPA and install over the top; your sign-in and settings stay.
 
@@ -244,13 +244,13 @@ It started out talking to add-ons by hand, and that kept getting small things wr
 
 ## What's next
 
-With native apps across Apple now shipping, the work moves outward and deeper: finishing the desktop (Windows, Linux, Mac via Tauri) and Android (phone and TV) builds on the shared engine, stream intelligence (a trust filter, keyword filters, built-in debrid), offline downloads, a full Live TV channel guide, and — on the path to 1.0 — StremioX's own engine, streaming server, ranking, and metadata, with a new identity at 1.0. The full plan is in [ROADMAP.md](ROADMAP.md). Every released change is tracked in [CHANGELOG.md](CHANGELOG.md).
+With native apps across Apple now shipping, the work moves outward and deeper: finishing the desktop (Windows, Linux, Mac via Tauri) and Android (phone and TV) builds on the shared engine, stream intelligence (a trust filter, keyword filters, built-in debrid), offline downloads, a full Live TV channel guide, and — on the path to 1.0 — iStremio's own engine, streaming server, ranking, and metadata, with a new identity at 1.0. The full plan is in [ROADMAP.md](ROADMAP.md). Every released change is tracked in [CHANGELOG.md](CHANGELOG.md).
 
 Have a feature in mind, or hit a bug? Start a [GitHub Discussion](https://github.com/mamaclapper/StremioX/discussions) to suggest or talk through an idea, or [open an issue](https://github.com/mamaclapper/StremioX/issues). Requests genuinely shape the roadmap.
 
 ## Known issues
 
-- **Profiles are per-device for now.** The roster and each profile's watch history live on the device. An early build (0.2.7 to 0.2.9 build 30) tried to sync them through the account's library storage; that could break library sync in official apps with a "Serialization error: state.watched" message. Current builds scrub those documents from the account automatically on launch, which fixes the official apps too. If you saw that error, open StremioX once on this version and give the official app a minute to resync.
+- **Profiles are per-device for now.** The roster and each profile's watch history live on the device. An early build (0.2.7 to 0.2.9 build 30) tried to sync them through the account's library storage; that could break library sync in official apps with a "Serialization error: state.watched" message. Current builds scrub those documents from the account automatically on launch, which fixes the official apps too. If you saw that error, open iStremio once on this version and give the official app a minute to resync.
 - **Desktop and Android are still in development.** They run the shared engine but are not yet at the Apple apps' level of polish, and are not part of the released builds yet.
 - **Unsigned builds.** You re-sign the IPA yourself, and depending on the signing method, reinstalling can require signing in again.
 
@@ -264,13 +264,13 @@ This is an independent community project. It is not affiliated with or endorsed 
 - [mpv](https://mpv.io/) and [MPVKit](https://github.com/mpvkit/MPVKit), for the player.
 - [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile), for the embedded server runtime.
 - Claude (Anthropic) wrote the code.
-- [OrigamiSpace](https://github.com/OrigamiSpace), the first and most prolific community contributor: QR sign-in, live stream playback, live search, the Resume/Play hero and watched-state controls, the tab bar and focus fixes on real hardware, verified CI release builds, the Direct Links Only mode and the StremioX Lite build, the stream-ranking reports that drove the cached-first fixes, and the build-from-source report that made a fresh clone work for everyone.
+- [OrigamiSpace](https://github.com/OrigamiSpace), the first and most prolific community contributor: QR sign-in, live stream playback, live search, the Resume/Play hero and watched-state controls, the tab bar and focus fixes on real hardware, verified CI release builds, the Direct Links Only mode and the iStremio Lite build, the stream-ranking reports that drove the cached-first fixes, and the build-from-source report that made a fresh clone work for everyone.
 
 See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list.
 
 ## A note on the bundled streaming server
 
-The Full IPAs include `server.js`, the streaming server's own proprietary file, distributed for free inside the official apps. StremioX has not modified it and claims no rights to it; it is bundled only so the app works out of the box. The Lite build omits it entirely. Swapping it for an open-source streaming server is on the [roadmap](ROADMAP.md).
+The Full IPAs include `server.js`, the streaming server's own proprietary file, distributed for free inside the official apps. iStremio has not modified it and claims no rights to it; it is bundled only so the app works out of the box. The Lite build omits it entirely. Swapping it for an open-source streaming server is on the [roadmap](ROADMAP.md).
 
 ## Star History
 

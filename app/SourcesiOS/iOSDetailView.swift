@@ -95,18 +95,7 @@ struct iOSDetailView: View {
         var isTorrent: Bool = false
     }
 
-    /// The hero artwork height scales with the platform: phones get a shorter band, the Mac a taller one.
-    /// The Mac band is generous so a wide window doesn't squash the 16:9 backdrop into a thin over-cropped
-    /// strip (the "same cut issue on the detail page" report) — kept a fixed (not aspect-ratio) band here
-    /// because the detail hero overlays an unbounded synopsis, which an aspectRatio would fight on narrow
-    /// windows; the pure billboard FeaturedHeroView (clamped synopsis) can safely be aspect-driven.
-    private var backdropHeight: CGFloat {
-        #if os(macOS)
-        return 560
-        #else
-        return 320
-        #endif
-    }
+    @Environment(\.browseLayout) private var layout
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -137,8 +126,7 @@ struct iOSDetailView: View {
             }
         }
         .background(Theme.Palette.canvas.ignoresSafeArea())
-        .navigationTitle(meta?.name ?? title)
-        .inlineNavigationTitle()
+        .artworkNavigation()
         // Guard the meta load: the shared CoreBridge already holds this title's meta on an A -> back -> A
         // revisit, so re-loading it churns the engine and momentarily blanks the hero for no reason.
         .onAppear {
@@ -169,11 +157,9 @@ struct iOSDetailView: View {
                     onSeek: { pos, dur in Task { [weak account] in await account?.saveProgress(for: launch.meta, positionSeconds: pos, durationSeconds: dur) } },
                     onClose: { presentation = nil }
                 )
-                .ignoresSafeArea()
             case .trailerPlayer(let url, let title):
                 PlayerScreen(url: url, title: title, headers: nil, resumeSeconds: 0,
                              recordMeta: nil, onClose: { presentation = nil })
-                    .ignoresSafeArea()
             }
         }
     }
@@ -203,7 +189,7 @@ struct iOSDetailView: View {
             Button { playTrailer() } label: {
                 Label("Trailer", systemImage: "play.rectangle.fill")
             }
-            .buttonStyle(ChipButtonStyle())
+            .actionChip()
         }
     }
 
@@ -215,64 +201,36 @@ struct iOSDetailView: View {
     /// Hero: full-bleed backdrop + scrim + title / meta / action row / synopsis. `scrollToSources`
     /// is wired into the movie action row's "Sources" button (the tvOS 3-action twin).
     private func hero(scrollToSources: @escaping () -> Void) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            backdrop
-            VStack(alignment: .leading, spacing: Theme.Space.sm) {
+        VStack(alignment: .leading, spacing: layout.compactHeight ? 8 : 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 titleOrLogo
                 metaRow
-                if type == "movie" {
-                    watchNow(scrollToSources: scrollToSources)
-                } else {
-                    seriesHeroActions
-                }
+            }
+            .padding(.horizontal, layout.inset)
+            .padding(.bottom, 4)
+            .padding(.top, layout.safeArea.top + 60)
+            .frame(maxWidth: .infinity, minHeight: layout.detailArtHeight, alignment: .bottomLeading)
+            .background { backdrop }
+
+            Group {
+                if type == "movie" { watchNow(scrollToSources: scrollToSources) }
+                else { seriesHeroActions }
                 if let overview = meta?.description, !overview.isEmpty {
                     Text(overview)
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 760, alignment: .leading)
+                        .font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
+                        .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 720, alignment: .leading)
                 }
             }
-            .padding(.horizontal, Theme.Space.md)
-            .padding(.bottom, Theme.Space.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, layout.inset)
         }
-        // Cap the ZStack's OWN reported width to the viewport. The inner backdrop/title clamps make
-        // each child flexible, but a ZStack still reports the widest child's demand UP to the scroll
-        // column; without this the column went wider than the screen and centered, shoving the title /
-        // buttons / sections off the left edge. Mirrors tvOS DetailView.hero + FeaturedHeroView.
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Full-bleed artwork with the same two scrims tvOS uses: a vertical canvas fade so the lower text
     /// block stays readable, and a leading canvas fade for the title column.
     private var backdrop: some View {
-        AsyncImage(url: URL(string: meta?.background ?? meta?.poster ?? "")) { phase in
-            switch phase {
-            case .success(let img): img.resizable().aspectRatio(contentMode: .fill)
-            default: Theme.Palette.surface1
-            }
-        }
-        .frame(height: backdropHeight)
-        // The backdrop is the ZStack's WIDTH ANCHOR: it greedily takes the full viewport width and
-        // pins to the leading edge, so the ZStack's leading edge is the screen's leading edge. Before
-        // this, the oversized serif hero title made the ZStack wider than the screen and `.bottomLeading`
-        // pushed the whole block to a negative x — clipping the title / Watch / synopsis off the left.
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
-        .overlay(
-            LinearGradient(stops: [
-                .init(color: .clear, location: 0.0),
-                .init(color: Theme.Palette.canvas.opacity(0.35), location: 0.55),
-                .init(color: Theme.Palette.canvas.opacity(0.85), location: 0.85),
-                .init(color: Theme.Palette.canvas, location: 1.0),
-            ], startPoint: .top, endPoint: .bottom)
-        )
-        .overlay(
-            LinearGradient(colors: [Theme.Palette.canvas.opacity(0.6), .clear],
-                           startPoint: .leading, endPoint: .center)
-        )
+        DetailArtwork(source: meta?.background ?? meta?.poster, layout: layout)
     }
 
     /// The title block: the addon-provided logo when present (the editorial signature on the tvOS hero),
@@ -283,7 +241,7 @@ struct iOSDetailView: View {
                 switch phase {
                 case .success(let img):
                     img.resizable().aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: 320, maxHeight: 110, alignment: .leading)
+                        .frame(maxWidth: 320, maxHeight: layout.compactHeight ? 68 : 110, alignment: .leading)
                         .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
                 default:
                     heroTitle
@@ -312,8 +270,8 @@ struct iOSDetailView: View {
     /// Rating · year · runtime · genres, same order and tokens as tvOS DetailView.metaRow.
     private var metaRow: some View {
         let m = meta
-        return HStack(spacing: Theme.Space.md) {
-            if let imdb = m?.imdbRating {
+        return HStack(spacing: Theme.Space.sm) {
+            if let imdb = m?.imdbRating, !imdb.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "star.fill").foregroundStyle(Theme.Palette.accent)
                     Text(imdb)
@@ -322,7 +280,7 @@ struct iOSDetailView: View {
             if let r = m?.releaseInfo { Text(r) }
             if let rt = m?.runtime { Text(rt) }
             let genres = m?.genres ?? []
-            if !genres.isEmpty { Text(genres.prefix(3).joined(separator: " · ")).lineLimit(1) }
+            if !genres.isEmpty { Text(genres.prefix(layout.centered ? 1 : 3).joined(separator: " · ")).lineLimit(1) }
         }
         .font(Theme.Typography.label)
         .foregroundStyle(Theme.Palette.textSecondary)
@@ -348,7 +306,7 @@ struct iOSDetailView: View {
         let primary = meta?.videos.flatMap { seriesPrimaryEpisode($0) }
         let primaryProgress = primary.map { episodeProgress($0.video) } ?? 0
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            HStack(spacing: Theme.Space.sm) {
+            ActionFlow(spacing: 6) {
                 if let m = meta, let primary {
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         NavigationLink {
@@ -357,17 +315,15 @@ struct iOSDetailView: View {
                             Label(primaryEpisodeLabel(primary.video, isResume: primary.isResume),
                                   systemImage: "play.fill")
                         }
-                        .buttonStyle(PrimaryActionStyle())
+                        .primaryActionButton()
                         if primary.isResume, primaryProgress > 0.01 {
                             iOSProgressStripe(value: primaryProgress)
                                 .frame(width: 160)
                         }
                     }
-                    .fixedSize(horizontal: true, vertical: false)
                 }
                 trailerButton
                 iOSLibraryChip()
-                Spacer(minLength: 0)
             }
         }
         .padding(.top, Theme.Space.xs)
@@ -449,7 +405,7 @@ struct iOSDetailView: View {
         let groups = StreamRanking.rankedGroups(displayGroups(core.streamGroups()))
         let sourceTotal = groups.reduce(0) { $0 + $1.streams.count }
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            HStack(spacing: Theme.Space.sm) {
+            ActionFlow(spacing: 6) {
                 Button {
                     Task { await playMovie() }
                 } label: {
@@ -459,22 +415,19 @@ struct iOSDetailView: View {
                         Text(movieLabel)
                     }
                 }
-                .buttonStyle(PrimaryActionStyle())
+                .primaryActionButton()
                 .disabled(!movieReady || preparing)
                 .opacity(movieReady || preparing ? 1 : 0.55)
 
                 qualityMenu(groups)
-            }
-            HStack(spacing: Theme.Space.sm) {
                 Button { scrollToSources() } label: {
                     Label(sourceTotal > 0 ? "Sources · \(sourceTotal)" : "Sources",
                           systemImage: "list.bullet")
                 }
-                .buttonStyle(ChipButtonStyle())
+                .actionChip()
 
                 trailerButton
                 iOSLibraryChip()
-                Spacer(minLength: 0)
             }
         }
         .padding(.top, Theme.Space.xs)
@@ -500,7 +453,7 @@ struct iOSDetailView: View {
             } label: {
                 Label("Quality", systemImage: "chevron.up.chevron.down")
             }
-            .buttonStyle(ChipButtonStyle())
+            .actionChip()
         }
     }
 
@@ -515,6 +468,7 @@ struct iOSDetailView: View {
             states: core.streamAddonStates(),
             settleTimedOut: settleTimedOut,
             continuity: rememberedQuality,
+            downloadMeta: meta.map { PlaybackMeta(libraryId: $0.id, videoId: $0.id, type: "movie", name: $0.name, poster: $0.poster, season: nil, episode: nil) },
             play: { stream, url in Task { await playStream(stream, url: url) } }
         )
         .padding(.horizontal, Theme.Space.md)
@@ -582,8 +536,7 @@ struct iOSDetailView: View {
     /// badge sits beside the title, then a now/next EPG strip (when the channel carries a schedule),
     /// and the full channel source list lets the user pick a stream.
     @ViewBuilder private var livePage: some View {
-        ZStack(alignment: .bottomLeading) {
-            backdrop
+        Group {
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
                 HStack(alignment: .center, spacing: Theme.Space.sm) {
                     titleOrLogo
@@ -595,6 +548,9 @@ struct iOSDetailView: View {
             .padding(.bottom, Theme.Space.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.top, layout.safeArea.top + 60)
+        .frame(minHeight: layout.detailArtHeight, alignment: .bottomLeading)
+        .background { backdrop }
         // Cap the live hero ZStack's own width to the viewport (same fix as iOSDetailView.hero).
         .frame(maxWidth: .infinity, alignment: .leading)
         epgStrip
@@ -711,7 +667,7 @@ struct iOSDetailView: View {
             let seasons = Array(Set(videos.compactMap { $0.season })).sorted()
             let watched = watchedSet
             VStack(alignment: .leading, spacing: Theme.Space.md) {
-                iOSRailHeader(eyebrow: "\(episodes(videos).count) episode\(episodes(videos).count == 1 ? "" : "s")",
+                iOSRailHeader(eyebrow: "\(episodes(videos).count)",
                               title: "Episodes")
 
                 // Always render the season chips (even single-season): they host the per-season /
@@ -721,7 +677,7 @@ struct iOSDetailView: View {
                         HStack(spacing: Theme.Space.sm) {
                             ForEach(seasons, id: \.self) { s in
                                 Button { season = s } label: { Text(seasonLabel(s)) }
-                                    .buttonStyle(ChipButtonStyle(selected: season == s))
+                                    .actionChip(selected: season == s)
                                     .contextMenu { seasonWatchedMenu(s) }
                             }
                         }
@@ -825,7 +781,7 @@ struct iOSDetailView: View {
                     Image(systemName: "play.rectangle.fill").font(.title2).foregroundStyle(Theme.Palette.textTertiary))
             }
         }
-        .frame(width: 132, height: 74)
+        .frame(width: layout.size.width < 420 ? 96 : 144, height: layout.size.width < 420 ? 54 : 81)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
         .overlay(alignment: .topTrailing) {
             if isWatched {
@@ -897,13 +853,7 @@ struct iOSEpisodeStreams: View {
     @State private var settleTimedOut = false      // resolution gave up → show "No sources found", not a spinner
     @State private var torrentPrime: Task<Void, Never>?  // outstanding torrent /create retry loop, cancelled on disappear / new pick
 
-    private var backdropHeight: CGFloat {
-        #if os(macOS)
-        return 460
-        #else
-        return 320
-        #endif
-    }
+    @Environment(\.browseLayout) private var layout
 
     var body: some View {
         ScrollView {
@@ -915,6 +865,8 @@ struct iOSEpisodeStreams: View {
                     states: core.streamAddonStates(forStreamId: video.id),
                     settleTimedOut: settleTimedOut,
                     continuity: rememberedQuality,
+                    downloadMeta: PlaybackMeta(libraryId: meta.id, videoId: video.id, type: "series", name: meta.name,
+                                               poster: video.thumbnail ?? meta.poster, season: video.season ?? season, episode: video.episode),
                     play: { stream, url in Task { await play(stream, url: url) } }
                 )
                 .padding(.horizontal, Theme.Space.md)
@@ -923,8 +875,7 @@ struct iOSEpisodeStreams: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Palette.canvas.ignoresSafeArea())
-        .navigationTitle(video.episodeTitle)
-        .inlineNavigationTitle()
+        .artworkNavigation()
         // The engine loads per-episode streams on demand; trigger that load for THIS episode — but only
         // when the resident streams aren't already this episode's, so a back/forward revisit doesn't churn.
         .onAppear {
@@ -951,15 +902,13 @@ struct iOSEpisodeStreams: View {
                 onSeek: { pos, dur in Task { [weak account] in await account?.saveProgress(for: launch.meta, positionSeconds: pos, durationSeconds: dur) } },
                 onClose: { player = nil }
             )
-            .ignoresSafeArea()
         }
     }
 
     /// Episode backdrop + show eyebrow + episode title + S·E / air date / facts + overview, mirroring
     /// the tvOS `CoreEpisodeStreams` header block.
     private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            backdrop
+        Group {
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
                 Text(meta.name.uppercased())
                     .font(Theme.Typography.eyebrow).tracking(1.5)
@@ -986,33 +935,15 @@ struct iOSEpisodeStreams: View {
             .padding(.bottom, Theme.Space.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.top, layout.safeArea.top + (layout.compactHeight ? 60 : 150))
+        .frame(minHeight: layout.detailArtHeight, alignment: .bottomLeading)
+        .background { backdrop }
         // Cap the episode hero ZStack's own width to the viewport (same fix as iOSDetailView.hero).
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var backdrop: some View {
-        AsyncImage(url: URL(string: video.thumbnail ?? meta.background ?? meta.poster ?? "")) { phase in
-            switch phase {
-            case .success(let img): img.resizable().aspectRatio(contentMode: .fill)
-            default: Theme.Palette.surface1
-            }
-        }
-        .frame(height: backdropHeight)
-        // Width anchor for the episode hero ZStack — full viewport width, pinned leading (see iOSDetailView.backdrop).
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
-        .overlay(
-            LinearGradient(stops: [
-                .init(color: .clear, location: 0.0),
-                .init(color: Theme.Palette.canvas.opacity(0.35), location: 0.55),
-                .init(color: Theme.Palette.canvas.opacity(0.85), location: 0.85),
-                .init(color: Theme.Palette.canvas, location: 1.0),
-            ], startPoint: .top, endPoint: .bottom)
-        )
-        .overlay(
-            LinearGradient(colors: [Theme.Palette.canvas.opacity(0.6), .clear],
-                           startPoint: .leading, endPoint: .center)
-        )
+        DetailArtwork(source: video.thumbnail ?? meta.background ?? meta.poster, layout: layout)
     }
 
     private var metaRow: some View {
@@ -1086,13 +1017,10 @@ private struct iOSRailHeader: View {
     let eyebrow: String
     let title: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(eyebrow.uppercased())
-                .font(Theme.Typography.eyebrow).tracking(1.5)
-                .foregroundStyle(Theme.Palette.accent)
-            Text(title)
-                .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(Theme.Palette.textPrimary)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(title).font(Theme.Typography.sectionTitle)
+            Text(eyebrow).font(Theme.Typography.label).foregroundStyle(.secondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1133,6 +1061,7 @@ struct iOSSourceList: View {
     var states: [CoreBridge.StreamAddonState] = []
     var settleTimedOut = false                          // resolution gave up → show "No sources" not a spinner
     var continuity: String? = nil                       // remembered quality signature → same-quality Watch-in pick
+    var downloadMeta: PlaybackMeta? = nil
     let play: (CoreStream, URL) -> Void
 
     @State private var sourceFilter: String? = nil      // nil = all add-ons
@@ -1233,22 +1162,24 @@ struct iOSSourceList: View {
             // Watch-in pick honors the remembered-quality continuity hint, so reopening a title lands
             // on the same quality it last played (same-release-group biased) — matching tvOS.
             if let best = StreamRanking.best(groups, continuity: continuity), let url = best.playableURL {
-                HStack(spacing: Theme.Space.sm) {
+                ActionFlow(spacing: 6) {
                     Button { play(best, url) } label: {
                         Label("Watch in \(StreamRanking.watchLabel(best))", systemImage: "play.fill")
                     }
-                    .buttonStyle(PrimaryActionStyle())
+                    .primaryActionButton()
 
                     qualityMenu
                 }
             }
-            HStack(spacing: Theme.Space.sm) {
+            ActionFlow(spacing: 6) {
                 Button { withAnimation { showAllSources.toggle() } } label: {
                     Label(showAllSources ? "Hide sources" : "All sources · \(streamCount)",
                           systemImage: showAllSources ? "chevron.up" : "list.bullet")
                 }
-                .buttonStyle(ChipButtonStyle(selected: showAllSources))
-                Spacer(minLength: 0)
+                .actionChip(selected: showAllSources)
+                if let best = StreamRanking.best(groups, continuity: continuity), best.isTorrent, let downloadMeta {
+                    DownloadButton(stream: best, meta: downloadMeta)
+                }
             }
         }
     }
@@ -1272,7 +1203,7 @@ struct iOSSourceList: View {
             } label: {
                 Label("Quality", systemImage: "chevron.up.chevron.down")
             }
-            .buttonStyle(ChipButtonStyle())
+            .actionChip()
         }
     }
 
@@ -1282,10 +1213,10 @@ struct iOSSourceList: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Space.sm) {
                 Button { sourceFilter = nil } label: { Text("All (\(streamCount))") }
-                    .buttonStyle(ChipButtonStyle(selected: sourceFilter == nil))
+                    .actionChip(selected: sourceFilter == nil)
                 ForEach(groups) { group in
                     Button { sourceFilter = group.addon } label: { Text("\(group.addon) (\(group.streams.count))") }
-                        .buttonStyle(ChipButtonStyle(selected: sourceFilter == group.addon))
+                        .actionChip(selected: sourceFilter == group.addon)
                 }
             }
             .padding(.vertical, Theme.Space.xs)
@@ -1348,10 +1279,15 @@ struct iOSSourceList: View {
 
     @ViewBuilder private func streamRow(_ addon: String, _ stream: CoreStream) -> some View {
         if let url = stream.playableURL {
-            Button { play(stream, url) } label: {
-                iOSStreamLabel(addon: addon, stream: stream, enabled: true)
+            HStack {
+                Button { play(stream, url) } label: {
+                    iOSStreamLabel(addon: addon, stream: stream, enabled: true)
+                }
+                .buttonStyle(RowFocusStyle())
+                if stream.isTorrent, let meta = downloadMeta, !LiveTypes.contains(meta.type) {
+                    DownloadButton(stream: stream, meta: meta)
+                }
             }
-            .buttonStyle(RowFocusStyle())
         } else {
             iOSStreamLabel(addon: addon, stream: stream, enabled: false)
                 .background(Theme.Palette.surface1.opacity(0.5),
@@ -1362,7 +1298,7 @@ struct iOSSourceList: View {
     private var eyebrow: String {
         let count = streamCount
         if count == 0 { return loading ? "Searching" : "None found" }
-        return loading ? "\(count) so far" : "\(count) source\(count == 1 ? "" : "s")"
+        return loading ? "\(count) so far" : "\(count)"
     }
 }
 
@@ -1385,7 +1321,7 @@ private struct iOSStreamLabel: View {
                 .font(.system(size: 26))
                 .foregroundStyle(enabled ? Theme.Palette.accent : Theme.Palette.textTertiary)
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
+                ActionFlow(spacing: 5) {
                     badge(quality, prominent: true)
                     badge(addon.uppercased())
                     if stream.isTorrent { badge("TORRENT") }
@@ -1414,7 +1350,7 @@ private struct iOSStreamLabel: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(Theme.Space.md)
+        .padding(12)
         .opacity(enabled ? 1 : 0.55)
     }
 
@@ -1480,9 +1416,61 @@ private struct iOSLibraryChip: View {
                 core.addDetailToLibrary()
             }
         } label: {
-            Label(saved ? "In Library" : "Add to Library",
-                  systemImage: saved ? "bookmark.fill" : "bookmark")
+            Label(saved ? "Remove from Library" : "Add to Library",
+                  systemImage: saved ? "checkmark" : "plus")
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .controlGlass(in: Circle(), tint: saved ? Theme.Palette.accent.opacity(0.35) : nil)
         }
-        .buttonStyle(ChipButtonStyle(selected: saved))
+        .buttonStyle(.plain).accessibilityAddTraits(saved ? .isSelected : [])
+    }
+}
+
+/// Preserve native back navigation and swipe gestures over the artwork.
+private extension View {
+    func artworkNavigation() -> some View {
+        navigationTitle("")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .ignoresSafeArea(.container, edges: .top)
+            #endif
+    }
+}
+
+private extension BrowseLayout {
+    var detailArtHeight: CGFloat {
+        safeArea.top + (compactHeight ? max(190, size.height - 116) : max(320, size.height * 0.69))
+    }
+}
+
+/// The decorative image takes its size from the text container, never from the source pixels.
+private struct DetailArtwork: View {
+    let source: String?
+    let layout: BrowseLayout
+
+    var body: some View {
+        GeometryReader { region in
+            AsyncImage(url: source.flatMap(URL.init(string:))) { phase in
+                if let image = phase.image { image.resizable().scaledToFill() }
+                else { Theme.Palette.surface1 }
+            }
+            .frame(width: region.size.width, height: region.size.height)
+            .clipped()
+            .overlay {
+                LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.24), Theme.Palette.canvas],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .overlay {
+                if !layout.centered {
+                    LinearGradient(colors: [.black.opacity(0.72), .clear], startPoint: .leading, endPoint: .center)
+                }
+            }
+        }
+        .padding(.leading, -layout.safeArea.leading)
+        .padding(.trailing, -layout.safeArea.trailing)
+        .accessibilityHidden(true)
     }
 }

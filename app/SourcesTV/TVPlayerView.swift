@@ -120,7 +120,7 @@ struct TVPlayerView: View {
     @State private var showStreamQR = false             // QR overlay sharing the playing link to a phone
 
     /// Which on-screen control is currently highlighted (driven by remote left/right, not SwiftUI focus).
-    private enum Control: Hashable { case close, scrub, restart, back, play, fwd, audio, subs, aspect, playback, prev, next, episodes, sources, settings }
+    private enum Control: Hashable { case network, close, scrub, restart, back, play, fwd, audio, subs, aspect, playback, prev, next, episodes, sources, settings }
     private enum PanelKind { case audio, audioSettings, subtitles, subtitleSettings, aspect, playback, episodes, sources, playerSettings }
     @State private var selected: Control = .play
     @State private var lastButton: Control = .play     // remembered button-row spot, so up-then-down returns to it
@@ -159,7 +159,7 @@ struct TVPlayerView: View {
                                 autoRetryCount = 0; reconnecting = false; autoRetryTask?.cancel()   // playback started: clear auto-recovery
                                 // Live has no resumable position, so don't seed Continue-Watching direct-resume
                                 // for it (mirrors PlayerScreen.recordLastStream's live guard).
-                                if !isCurrentLiveStream, let m = curMeta, let u = curURL {   // remember the working link for direct resume
+                                if !isCurrentLiveStream, let m = curMeta, let u = curURL, !u.isFileURL {   // remember the working link for direct resume
                                     LastStreamStore.record(libraryId: m.libraryId, entry: .init(
                                         videoId: m.videoId, url: u.absoluteString, title: curTitle,
                                         season: m.season, episode: m.episode, name: m.name,
@@ -175,7 +175,7 @@ struct TVPlayerView: View {
                             if !isCurrentLiveStream, lastSaved < 0 || abs(d - lastSaved) >= 20 {   // persist ~every 20s
                                 lastSaved = d
                                 saveProgress(at: d)
-                                core.reportProgress(timeSeconds: d, durationSeconds: duration)   // live -> engine
+                                if !url.isFileURL { core.reportProgress(timeSeconds: d, durationSeconds: duration) }   // live -> engine
                             }
                             if !markedWatched, duration > 0, d / duration >= 0.9, let m = curMeta {
                                 markedWatched = true            // ~90% in → flip the watched marker live
@@ -247,7 +247,7 @@ struct TVPlayerView: View {
             if curBinge == nil { curBinge = bingeGroup }
             startStallWatchdog()
             scheduleHide(); startHideLoop()
-            if episodes.isEmpty, let m = curMeta, loadedEpisodes.isEmpty {
+            if !url.isFileURL, episodes.isEmpty, let m = curMeta, loadedEpisodes.isEmpty {
                 // Direct resume launches with no meta loaded: fetch it behind playback
                 // so the sources panel shows THIS title (not whatever detail page was
                 // open last), and series get their episode list for Next/auto-advance.
@@ -268,7 +268,10 @@ struct TVPlayerView: View {
             showInfo = true; selected = .play; scheduleHide(); startLoadTimeout()
             UIApplication.shared.isIdleTimerDisabled = true   // stop the Apple TV screensaver during playback
             if let m = curMeta {
-                if let engineResume = core.engineResumeSeconds(for: m) {
+                if url.isFileURL {
+                    resumeSeconds = OfflineStore.shared.resume(url, profile: ProfileStore.shared.activeID)
+                    maybeResume()
+                } else if let engineResume = core.engineResumeSeconds(for: m) {
                     resumeSeconds = engineResume; maybeResume()       // engine library = source of truth
                 } else {
                     Task { resumeSeconds = await account.resumeOffset(for: m); maybeResume() }
@@ -277,10 +280,14 @@ struct TVPlayerView: View {
                 resumeSeconds = 0   // selftest / no library context, nothing to resume
             }
         }
+        .onChange(of: curURL) {
+            OfflineStore.shared.playingHash = NetworkStats.hash(for: curURL ?? url)
+        }
         .onDisappear {
+            OfflineStore.shared.playingHash = nil
             hideTask?.cancel(); loadTimeout?.cancel(); recoveryDeadline?.cancel(); autoRetryTask?.cancel(); skipFetchTask?.cancel(); stallWatchdog?.cancel()
             saveProgress(at: currentTime)   // no-op for live
-            if !isCurrentLiveStream {
+            if !url.isFileURL, !isCurrentLiveStream {
                 core.reportProgress(timeSeconds: currentTime, durationSeconds: duration)   // flush final position (never for live)
             }
             // The engine is NOT torn down here: RootView presents the player with `.id(req.id)`, so any
@@ -308,7 +315,7 @@ struct TVPlayerView: View {
             switch type {
             case .menu: saveProgress(at: currentTime); leavePlayback()
             case .select:
-                if !core.streamGroups().isEmpty {     // jump straight to another source
+                if !url.isFileURL && !core.streamGroups().isEmpty {     // jump straight to another source
                     withAnimation { loadFailed = false }
                     openPanel(.sources)
                 } else { retryLoad() }
@@ -360,7 +367,7 @@ struct TVPlayerView: View {
     /// The bottom transport row in remote left/right order. `.close` (top bar) and `.scrub` (the seek
     /// bar) are separate rows above this one; up/down moves between the three.
     private var buttonRow: [Control] {
-        var c: [Control] = [.settings, .restart, .back]
+        var c: [Control] = [.settings, .network, .restart, .back]
         if allEpisodes.count > 1 && hasPrevEpisode { c.append(.prev) }
         c.append(.play)
         if allEpisodes.count > 1 && hasNextEpisode { c.append(.next) }
@@ -425,6 +432,7 @@ struct TVPlayerView: View {
         case .prev:    playPrevious()
         case .next:    playNext()
         case .audio:    openPanel(.audio)
+        case .network:  showStats.toggle()
         case .subs:     openPanel(.subtitles)
         case .aspect:   openPanel(.aspect)
         case .playback: openPanel(.playback)
@@ -451,9 +459,11 @@ struct TVPlayerView: View {
         .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(Theme.Space.xl)
-        .task(id: showStats) {
+        .task(id: curURL) {
             while showStats, !Task.isCancelled {
-                statsRows = coordinator.player?.playbackStats() ?? []
+                let network = await NetworkStats.rows(for: curURL ?? url, cacheSpeed: coordinator.player?.cacheSpeed)
+                guard !Task.isCancelled else { return }
+                statsRows = network + (coordinator.player?.playbackStats() ?? [])
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -540,6 +550,8 @@ struct TVPlayerView: View {
                     // left so player-wide settings (handoff, decoder, info, QR) stay uncluttered.
                     HStack(spacing: Theme.Space.md) {
                         ctrlButton(.settings, "gearshape.fill")
+                        ctrlButton(.network, showStats ? "chart.bar.fill" : "chart.bar")
+                            .accessibilityLabel("Network and playback info")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: Theme.Space.md) {
@@ -616,7 +628,7 @@ struct TVPlayerView: View {
             .font(.system(size: big ? 38 : 26, weight: .semibold))
             .foregroundStyle(sel ? Theme.Palette.canvas : Theme.Palette.textPrimary)
             .frame(width: d, height: d)
-            .background(Circle().fill(sel ? Theme.Palette.accent : Theme.Palette.textPrimary.opacity(0.12)))
+            .controlGlass(in: Circle(), tint: sel ? Theme.Palette.accent : nil, interactive: false)
             .scaleEffect(sel ? 1.12 : 1.0)
             .animation(.easeOut(duration: 0.18), value: sel)
     }
@@ -747,7 +759,7 @@ struct TVPlayerView: View {
 
     /// True when more than one playable source is loaded for the current title / episode.
     private var hasAlternateSources: Bool {
-        core.streamGroups().reduce(0) { $0 + $1.streams.filter { $0.playableURL != nil }.count } > 1
+        !url.isFileURL && core.streamGroups().reduce(0) { $0 + $1.streams.filter { $0.playableURL != nil }.count } > 1
     }
 
     /// Up to `maxInPlayerSources` loaded sources, grouped by add-on in their existing priority order, so
@@ -798,7 +810,7 @@ struct TVPlayerView: View {
         // headers (it is either playing through our embedded /proxy/ on a loopback URL, or as a
         // bare CDN URL whose headers live on mpv); an external player gets neither and cannot
         // replay it, so it would just fail. Hide handoff in that case.
-        let handoffEligible = !isTorrentPlayback && (curHeaders?.isEmpty ?? true)
+        let handoffEligible = !url.isFileURL && !isTorrentPlayback && (curHeaders?.isEmpty ?? true)
         if handoffEligible, let url = curURL {
             let players = ExternalPlayers.menu()
             if !players.isEmpty {
@@ -898,6 +910,7 @@ struct TVPlayerView: View {
     /// StreamRanking.best so the pick honours the user's source-type order, the add-on-order
     /// toggle, and the continuity / binge hints, exactly like the original auto-pick did.
     private func nextUntriedStream() -> CoreStream? {
+        guard !url.isFileURL else { return nil }
         let remaining = core.streamGroups().map { group in
             CoreStreamSourceGroup(id: group.id, addon: group.addon, streams: group.streams.filter { s in
                 guard let url = s.playableURL else { return false }
@@ -1451,7 +1464,7 @@ struct TVPlayerView: View {
                 }
                 .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.md)
                 .foregroundStyle(Theme.Palette.canvas)
-                .background(Capsule().fill(Theme.Palette.accent))
+                .controlGlass(in: Capsule(), tint: Theme.Palette.accent, interactive: false)
                 .padding(Theme.Space.screenEdge * 1.5)
             }
         }
@@ -1688,7 +1701,7 @@ struct TVPlayerView: View {
     /// server went offline" regression). Symmetric with prepareTorrent's create.
     private func closeTorrent(hash: String) {
         let h = hash.lowercased()
-        guard h.count == 40, let url = URL(string: "\(StremioServer.base)/\(h)/remove") else { return }
+        guard !OfflineStore.shared.uses(h), h.count == 40, let url = URL(string: "\(StremioServer.base)/\(h)/remove") else { return }
         DiagnosticsLog.log("torrent", "remove engine \(h.prefix(8))")
         URLSession.shared.dataTask(with: url).resume()
     }
@@ -1731,6 +1744,10 @@ struct TVPlayerView: View {
     private func saveProgress(at position: Double) {
         guard !isCurrentLiveStream else { return }
         guard let m = curMeta, duration > 0, position >= 0 else { return }
+        if url.isFileURL {
+            OfflineStore.shared.remember(url, profile: ProfileStore.shared.activeID, position: position, duration: duration)
+            return
+        }
         let dur = duration
         Task { await account.saveProgress(for: m, positionSeconds: position, durationSeconds: dur) }
     }

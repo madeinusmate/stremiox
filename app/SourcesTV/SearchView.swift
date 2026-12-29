@@ -9,23 +9,25 @@ struct SearchView: View {
     @State private var query = ""
     @State private var searchTask: Task<Void, Never>?
     @State private var searchDebouncePending = false
-    @AppStorage(PlaybackSettings.Key.directLinksOnly) private var directLinksOnly = false
 
     var body: some View {
         Group {
             if account.isSignedIn { results } else { CoreEmptyState.signedOut }
         }
         .background(Theme.Palette.canvas.ignoresSafeArea())
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showOpenLink = true } label: {
+                    Label("Play a Link", systemImage: "link")
+                }
+            }
+        }
+        .sheet(isPresented: $showOpenLink) { OpenLinkView() }
     }
 
     private var results: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.lg) {
-                Button { showOpenLink = true } label: {
-                    Label(directLinksOnly ? "Play a direct link" : "Play a link or magnet", systemImage: "link")
-                }
-                .buttonStyle(ChipButtonStyle(selected: false))
-                .sheet(isPresented: $showOpenLink) { OpenLinkView() }
                 resultGrid
             }
             .padding(.horizontal, Theme.Space.screenEdge)

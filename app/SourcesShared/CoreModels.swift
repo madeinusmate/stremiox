@@ -146,6 +146,13 @@ struct CoreDescriptor: Decodable, Identifiable {
     var providesStreams: Bool { (manifest.resources ?? []).contains { $0.name == "stream" } }
     var providesMeta: Bool { (manifest.resources ?? []).contains { $0.name == "meta" } }
     var providesSubtitles: Bool { (manifest.resources ?? []).contains { $0.name == "subtitles" } }
+    // The bundled YouTube channel directory uses “channel” for creator pages.
+    // It ships even on a clean install and has no linear TV programming.
+    var liveCatalogs: [CoreManifestCatalog] {
+        guard host.lowercased() != "v3-channels.strem.io" else { return [] }
+        return manifest.catalogs.filter { LiveTypes.contains($0.type) }
+    }
+
     var hasCatalogs: Bool { !manifest.catalogs.isEmpty }
     /// Host only (the full transportUrl can embed a debrid config token).
     var host: String { URL(string: transportUrl)?.host ?? transportUrl }

@@ -114,7 +114,7 @@ struct LibraryItem: Identifiable, Decodable, Hashable {
 /// The context the tvOS player needs to record watch progress against the right library item.
 /// (`libraryId` is the movie/series id = the libraryItem `_id`; `videoId` is the movie id, or
 /// `imdbId:season:episode` for an episode.)
-struct PlaybackMeta: Hashable {
+struct PlaybackMeta: Hashable, Codable {
     let libraryId: String
     let videoId: String
     let type: String

@@ -32,7 +32,7 @@ struct StremioXiOSApp: App {
         }
         #endif
         CoreBridge.shared.start()
-        NSLog("[StremioX-iOS] stremio-core schema version = \(CoreBridge.shared.schemaVersion)")
+        NSLog("[iStremio-iOS] stremio-core schema version = \(CoreBridge.shared.schemaVersion)")
     }
 
     var body: some Scene {

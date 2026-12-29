@@ -964,11 +964,14 @@ final class CoreBridge: ObservableObject {
         return rows
     }
 
-    /// The Home board rows whose content type is Live TV (tv / channel / events), for the Live
-    /// surface. Derived from the already-published `boardRows`, so it tracks the engine's catalog
-    /// state live without a second decode and stays correct as add-ons are installed/removed.
+    // Use manifests so a slow or temporarily empty provider keeps its tab.
+    var hasLiveTV: Bool { addons.contains { !$0.liveCatalogs.isEmpty } }
+
     var liveBoardRows: [CoreBoardRow] {
-        boardRows.filter { LiveTypes.contains($0.type) }
+        let keys = Set(addons.flatMap { addon in
+            addon.liveCatalogs.map { Self.catalogKey(base: addon.transportUrl, type: $0.type, id: $0.id) }
+        })
+        return boardRows.filter { keys.contains($0.id) }
     }
 
     /// `{base|type|id → "Catalog name"}` from the installed addons' manifests. The addon's own catalog

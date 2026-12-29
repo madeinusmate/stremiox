@@ -4,7 +4,7 @@ import SwiftUI
 /// `FocusedItemModel`, adapted for a focus-less platform. Where tvOS tracks the *focused* card, touch
 /// has no pointer to follow, so the hero is a SELF-DRIVEN ambient billboard (Netflix/Disney+ style):
 ///
-///   - A small randomized pool of candidates (the top items of the screen) cross-fades every
+///   - A small ordered pool of candidates (the top items of the screen) cross-fades every
 ///     `heroRotateInterval`, as a still backdrop with the Play + detail overlay.
 ///   - The hero is fully DECOUPLED from the catalog grid/rails: it does NOT auto-select, focus, or
 ///     ring any poster, and tapping a poster opens that title's detail through normal navigation —
@@ -34,9 +34,17 @@ final class FeaturedHeroModel: ObservableObject {
     /// from under someone who is reading or browsing.
     static let heroResumeAfter: Duration = .seconds(12)
 
-    /// The randomized rotation pool (seed-grade items; each is enriched lazily when shown).
+    /// The rotation pool (seed-grade items; each is enriched lazily when shown).
     private var pool: [FeaturedHeroItem] = []
-    private var rotationIndex = 0
+    @Published private(set) var rotationIndex = 0
+    var pageCount: Int { pool.count }
+
+    func selectPage(_ index: Int) {
+        guard pool.indices.contains(index) else { return }
+        noteInteraction()
+        rotationIndex = index
+        show(pool[index], animated: motionEnabled)
+    }
     private var rotationTask: Task<Void, Never>?
 
     /// Set while the user is actively interacting with the screen: the rotation loop holds the current
@@ -74,13 +82,14 @@ final class FeaturedHeroModel: ObservableObject {
 
     // MARK: Seeding + rotation
 
-    /// (Re)seed the rotation pool from a screen's top items, randomize order, and start auto-rotating.
+    /// (Re)seed the rotation pool from a screen's top items and start auto-rotating.
     /// Idempotent for the same pool: if the candidate ids are unchanged we keep the current hero and
     /// timer running, so a routine engine re-emit (revision bump) never resets the rotation or yanks
     /// the backdrop out from under the viewer.
     func seed(_ candidates: [FeaturedHeroItem], reduceMotion: Bool) {
         motionEnabled = !reduceMotion
-        let capped = Array(candidates.prefix(Self.heroPoolCap))
+        var seen = Set<String>()
+        let capped = Array(candidates.filter { seen.insert($0.id).inserted }.prefix(Self.heroPoolCap))
         // An empty pool means the screen has no content (e.g. after sign-out clears the rows). Clear
         // the hero and halt rotation so a stale featured title — with a working Play button — can't
         // linger. Home renders the hero unconditionally, so without this it would keep cycling
@@ -94,9 +103,13 @@ final class FeaturedHeroModel: ObservableObject {
         }
 
         let newIds = capped.map(\.id)
-        if newIds == pool.map(\.id) && hero != nil { return }   // same screen content → don't churn
+        if newIds == pool.map(\.id), hero != nil {
+            if !motionEnabled { stop() }
+            else if rotationTask == nil { startRotation() }
+            return
+        }
 
-        pool = capped.shuffled()
+        pool = capped
         rotationIndex = 0
         // Fresh content: drop any interaction hold carried over from the previous pool so it can't
         // suppress the new rotation.

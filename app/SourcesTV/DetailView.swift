@@ -50,7 +50,7 @@ struct DetailView: View {
         FocusedItemModel.noteMeta(id: m.id, type: type, title: m.name,
                                   backdrop: m.background ?? m.poster,
                                   releaseInfo: m.releaseInfo, imdbRating: m.imdbRating,
-                                  runtime: m.runtime, overview: m.description, genres: m.genres)
+                                  runtime: m.runtime, overview: m.description, genres: m.genres, logo: m.logo)
     }
 
     /// Series keep the hero + episode-list layout (the page below the hero is full of content).
@@ -86,11 +86,7 @@ struct DetailView: View {
                 VStack(alignment: .leading, spacing: Theme.Space.lg) {
                     Spacer().frame(height: 380)
                     VStack(alignment: .leading, spacing: Theme.Space.sm) {
-                        Text(m.name)
-                            .font(Theme.Typography.hero).tracking(-1.5)
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                            .lineLimit(2).minimumScaleFactor(0.6)
-                            .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
+                        TVTitleArt(title: m.name, logo: m.logo)
                         metaRow(m)
                         if let d = m.description, !d.isEmpty {
                             Text(d)
@@ -127,11 +123,7 @@ struct DetailView: View {
                     Spacer().frame(height: 380)
                     VStack(alignment: .leading, spacing: Theme.Space.sm) {
                         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.md) {
-                            Text(m.name)
-                                .font(Theme.Typography.hero).tracking(-1.5)
-                                .foregroundStyle(Theme.Palette.textPrimary)
-                                .lineLimit(2).minimumScaleFactor(0.6)
-                                .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
+                            TVTitleArt(title: m.name, logo: m.logo)
                             liveBadge
                         }
                         metaRow(m)
@@ -239,11 +231,7 @@ struct DetailView: View {
                                     startPoint: .leading, endPoint: .center))
 
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
-                Text(m.name)
-                    .font(Theme.Typography.hero).tracking(-1.5)
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                    .lineLimit(2).minimumScaleFactor(0.6)
-                    .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
+                TVTitleArt(title: m.name, logo: m.logo)
                 metaRow(m)
                 if let d = m.description, !d.isEmpty {
                     Text(d)
@@ -266,7 +254,7 @@ struct DetailView: View {
                                     Label(primaryEpisodeLabel(primaryEpisode, isResume: primaryIsResume),
                                           systemImage: "play.fill")
                                 }
-                                .buttonStyle(PrimaryActionStyle())
+                                .primaryActionButton()
                                 if primaryIsResume, primaryProgress > 0.01 {
                                     ProgressStripe(value: primaryProgress)
                                         .padding(.horizontal, Theme.Space.sm)
@@ -279,12 +267,12 @@ struct DetailView: View {
                                 Label(type == "series" ? "Episodes" : "Watch",
                                       systemImage: type == "series" ? "list.bullet" : "play.fill")
                             }
-                            .buttonStyle(PrimaryActionStyle())
+                            .primaryActionButton()
                         } else {
                             Button(action: scrollToContent) {
                                 Label("Episodes", systemImage: "list.bullet")
                             }
-                            .buttonStyle(ChipButtonStyle())
+                            .actionChip()
                         }
                         LibraryChip()
                         trailerChip(m)
@@ -310,7 +298,7 @@ struct DetailView: View {
             } label: {
                 Label("Trailer", systemImage: "film")
             }
-            .buttonStyle(ChipButtonStyle())
+            .actionChip()
         }
     }
 
@@ -426,7 +414,7 @@ struct CoreSeasonedEpisodes: View {
                     HStack(spacing: Theme.Space.sm) {
                         ForEach(seasons, id: \.self) { s in
                             Button { season = s } label: { Text(seasonLabel(s)) }
-                                .buttonStyle(ChipButtonStyle(selected: season == s))
+                                .actionChip(selected: season == s)
                                 .contextMenu {
                                     Button { core.markSeasonWatched(s, true) } label: {
                                         Label("Mark \(seasonLabel(s)) Watched", systemImage: "checkmark.circle")
@@ -447,7 +435,7 @@ struct CoreSeasonedEpisodes: View {
                         Button { showBulkMenu = true } label: {
                             Image(systemName: "ellipsis")
                         }
-                        .buttonStyle(ChipButtonStyle())
+                        .actionChip()
                         .confirmationDialog("Mark watched", isPresented: $showBulkMenu, titleVisibility: .visible) {
                             Button("\(seasonLabel(season)) watched") { core.markSeasonWatched(season, true) }
                             Button("\(seasonLabel(season)) unwatched") { core.markSeasonWatched(season, false) }
@@ -668,8 +656,8 @@ struct FullBleedBackdrop: View {
                 // canvas at the bottom for rows and at the leading edge for the text block.
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0.0),
-                    .init(color: Theme.Palette.canvas.opacity(0.18), location: 0.50),
-                    .init(color: Theme.Palette.canvas.opacity(0.55), location: 0.78),
+                    .init(color: Theme.Palette.canvas.opacity(0.23), location: 0.50),
+                    .init(color: Theme.Palette.canvas.opacity(0.78), location: 0.78),
                     .init(color: Theme.Palette.canvas.opacity(0.88), location: 1.0),
                 ], startPoint: .top, endPoint: .bottom))
             .overlay(
@@ -732,16 +720,19 @@ struct CoreStreamList: View {
                             }
                         }
                     }
-                    .buttonStyle(PrimaryActionStyle())
+                    .primaryActionButton()
                     .opacity(watchReady ? 1 : 0.55)
                     .contextMenu { resolutionMenu(groups) }
+                    if best.isTorrent, let meta, !LiveTypes.contains(meta.type) {
+                        DownloadButton(stream: best, meta: meta).disabled(!watchReady)
+                    }
 
                     // The visible quality dropdown, two levels: resolution tier first (4K / 1080p /
                     // 720p / Others), then the flavors inside it (Dolby Vision · Remux, HDR · Atmos, …).
                     Button { showQualityPicker = true } label: {
                         Label("Quality", systemImage: "chevron.up.chevron.down")
                     }
-                    .buttonStyle(ChipButtonStyle())
+                    .actionChip()
                     .confirmationDialog("Pick a quality", isPresented: $showQualityPicker, titleVisibility: .visible) {
                         ForEach(StreamRanking.tiers(groups), id: \.self) { tier in
                             Button(tier) {
@@ -769,7 +760,7 @@ struct CoreStreamList: View {
                         Label(showAllSources ? "Hide sources" : "All sources · \(streamCount)",
                               systemImage: showAllSources ? "chevron.up" : "list.bullet")
                     }
-                    .buttonStyle(ChipButtonStyle(selected: showAllSources))
+                    .actionChip(selected: showAllSources)
 
                     LibraryChip()
                 }
@@ -798,11 +789,11 @@ struct CoreStreamList: View {
                         Text(addons.total > 0 ? "Finding sources…  \(addons.loaded)/\(addons.total)" : "Finding sources…")
                     }
                 }
-                .buttonStyle(PrimaryActionStyle())
+                .primaryActionButton()
             } else {
                 // Done, nothing playable: a greyed (disabled-looking) button + an explanation. Focusable so Back works.
                 Button {} label: { Label("No sources found", systemImage: "exclamationmark.triangle") }
-                    .buttonStyle(PrimaryActionStyle())
+                    .primaryActionButton()
                     .opacity(0.55)
                 Text("None of your \(addons.total) add-on\(addons.total == 1 ? "" : "s") returned a playable source for this title.")
                     .font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
@@ -850,10 +841,10 @@ struct CoreStreamList: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Space.sm) {
                 Button { sourceFilter = nil } label: { Text("All (\(total))") }
-                    .buttonStyle(ChipButtonStyle(selected: sourceFilter == nil))
+                    .actionChip(selected: sourceFilter == nil)
                 ForEach(groups) { group in
                     Button { sourceFilter = group.addon } label: { Text("\(group.addon) (\(group.streams.count))") }
-                        .buttonStyle(ChipButtonStyle(selected: sourceFilter == group.addon))
+                        .actionChip(selected: sourceFilter == group.addon)
                 }
             }
             .padding(.vertical, Theme.Space.xs)
@@ -862,8 +853,13 @@ struct CoreStreamList: View {
 
     @ViewBuilder private func streamRow(_ addon: String, _ stream: CoreStream) -> some View {
         if stream.playableURL != nil {
-            Button { play(stream) } label: { streamLabel(addon, stream, enabled: true) }
-                .buttonStyle(RowFocusStyle())
+            HStack {
+                Button { play(stream) } label: { streamLabel(addon, stream, enabled: true) }
+                    .buttonStyle(RowFocusStyle())
+                if stream.isTorrent, let meta = meta, !LiveTypes.contains(meta.type) {
+                    DownloadButton(stream: stream, meta: meta)
+                }
+            }
         } else {
             streamLabel(addon, stream, enabled: false)   // external/youtube, not playable in-app
                 .background(Theme.Palette.surface1.opacity(0.5),
@@ -945,6 +941,6 @@ struct LibraryChip: View {
             Label(saved ? "In Library" : "Add to Library",
                   systemImage: saved ? "bookmark.fill" : "bookmark")
         }
-        .buttonStyle(ChipButtonStyle(selected: saved))
+        .actionChip(selected: saved)
     }
 }

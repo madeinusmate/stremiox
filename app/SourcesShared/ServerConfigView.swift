@@ -18,7 +18,7 @@ struct ServerConfigView: View {
             Theme.Palette.canvas.ignoresSafeArea()
             VStack(alignment: .leading, spacing: Theme.Space.lg) {
                 Text("Streaming Server").screenTitleStyle()
-                Text("Use the server embedded on this device, or point StremioX at a remote / dedicated Stremio server (for example one you run at home).")
+                Text("Use the server embedded on this device, or point iStremio at a remote / dedicated Stremio server (for example one you run at home).")
                     .font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
                     .frame(maxWidth: 1100, alignment: .leading)
 
@@ -29,11 +29,11 @@ struct ServerConfigView: View {
                 // three reachable and validate inside the actions instead.
                 HStack(spacing: Theme.Space.md) {
                     Button { save() } label: { Text("Save & Use") }
-                        .buttonStyle(PrimaryActionStyle())
+                        .primaryActionButton()
                     Button { test() } label: { Text(testing ? "Testing…" : "Test") }
-                        .buttonStyle(ChipButtonStyle())
+                        .actionChip()
                     Button { useEmbedded() } label: { Text("Use Embedded") }
-                        .buttonStyle(ChipButtonStyle(selected: true, accent: Theme.Palette.danger, accentText: Theme.Palette.danger))
+                        .actionChip(destructive: true)
                 }
 
                 if let testResult {

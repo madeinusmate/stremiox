@@ -2,11 +2,10 @@ import SwiftUI
 
 /// StremioX design system. One source of truth for color, type, spacing, motion, and the focus
 /// treatment, so every tvOS screen reads as one product at ten feet. See DESIGN.md for the rationale.
-/// Direction: editorial cinema. Warm near-black chrome so poster art is the only color on screen,
-/// one ember accent that means focus / selection / primary / progress, nothing decorative colored.
+/// Neutral surfaces keep artwork prominent. The active profile supplies the interactive accent.
 enum Theme {
 
-    // MARK: Color (warm-neutral chrome + a single ember accent)
+    // MARK: Color
 
     enum Palette {
         private static func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color {
@@ -18,10 +17,10 @@ enum Theme {
         static var surface2: Color { ThemeManager.shared.surface2 } // chips, controls
         static var surface3: Color { ThemeManager.shared.surface3 } // hover / selected fill
         static var hairline: Color { ThemeManager.shared.hairline } // dividers only
-        static let textPrimary   = rgb(0.965, 0.945, 0.914) // #F6F1E9
-        static let textSecondary = rgb(0.737, 0.694, 0.631) // #BCB1A1
-        static let textTertiary  = rgb(0.620, 0.580, 0.520) // #9E9485 — raised from #8C8273 so 10-11pt text clears 4.5:1 on the warm canvas across all 8 accents
-        // Accent is user-themeable via ThemeManager (8 curated accents). accentSoft / onAccent follow it.
+        static let textPrimary   = Color.white
+        static let textSecondary = rgb(0.82, 0.82, 0.84)
+        static let textTertiary  = rgb(0.65, 0.65, 0.68)
+        // Accent is user-themeable via ThemeManager (profile preference). accentSoft / onAccent follow it.
         static var accent: Color { ThemeManager.shared.accent }             // focus / selection / primary / progress
         static var accentBright: Color { ThemeManager.shared.accentBright } // focus glow highlight
         static var accentSoft: Color { accent.opacity(0.18) }
@@ -61,11 +60,11 @@ enum Theme {
     // MARK: Motion
 
     enum Motion {
-        static let focus = Animation.spring(response: 0.32, dampingFraction: 0.78)
+        static let focus = Animation.spring(response: 0.30, dampingFraction: 0.88)
         static let state = Animation.easeOut(duration: 0.18)
     }
 
-    // MARK: Typography (system only: New York serif for editorial moments, SF Pro for UI)
+    // MARK: Typography
 
     /// Every size is a computed `static var` that multiplies by the LIVE text scale from
     /// ThemeManager (Settings → Appearance → App text size). Because each screen observes
@@ -91,13 +90,13 @@ enum Theme {
             #endif
             return (base * CGFloat(ThemeManager.shared.textScale)).rounded()
         }
-        static var hero: Font        { .system(size: scaled(64), weight: .heavy, design: .serif) }
-        static var wordmark: Font    { .system(size: scaled(38), weight: .bold, design: .serif) }
+        static var hero: Font        { .system(size: scaled(64), weight: .heavy) }
+        static var wordmark: Font    { .system(size: scaled(38), weight: .bold) }
         static var screenTitle: Font { .system(size: scaled(52), weight: .heavy) }
-        static var sectionTitle: Font { .system(size: scaled(30), weight: .semibold) }
-        static var cardTitle: Font   { .system(size: scaled(22), weight: .semibold) }
+        static var sectionTitle: Font { .system(size: scaled(34), weight: .bold) }
+        static var cardTitle: Font   { .system(size: scaled(25), weight: .semibold) }
         static var body: Font        { .system(size: scaled(24), weight: .regular) }
-        static var label: Font       { .system(size: scaled(20), weight: .medium) }
+        static var label: Font       { .system(size: scaled(22), weight: .medium) }
         static var eyebrow: Font     { .system(size: scaled(15), weight: .bold) }
     }
 }
@@ -118,10 +117,10 @@ extension View {
 
 // MARK: - Focus treatment (the core tvOS interaction)
 
-/// Crafted card focus: scale + lift + warm ember glow, spring-eased, Reduce-Motion aware.
+/// Crafted card focus: scale + lift + subtle highlight, spring-eased, Reduce-Motion aware.
 /// Reads `isFocused` from the enclosing Button (the nearest focusable ancestor).
 struct CardFocusStyle: ButtonStyle {
-    var scale: CGFloat = 1.08
+    var scale: CGFloat = 1.055
     func makeBody(configuration: Configuration) -> some View {
         CardFocusContent(configuration: configuration, scale: scale)
     }
@@ -147,11 +146,11 @@ private struct CardFocusContent: View {
         let lifted = active && !reduceMotion
         let label = configuration.label
             .scaleEffect(lifted ? scale : (configuration.isPressed ? 0.97 : 1))
-            // Theme-colored halo on focus: an even accent glow that reads, at a glance and from
+            // Neutral halo on focus: an even accent glow that reads, at a glance and from
             // across the room, which card the focus is on. Sized to sit inside the rails' padding
             // so it never clips at a row edge.
-            .shadow(color: Theme.Palette.accent.opacity(active ? 0.75 : 0),
-                    radius: active ? 18 : 0, x: 0, y: 0)
+            .shadow(color: Color.white.opacity(active ? 0.20 : 0),
+                    radius: active ? 10 : 0, x: 0, y: 0)
             // A soft black depth underneath grounds the lifted card on any artwork or theme.
             .shadow(color: .black.opacity(active ? 0.45 : 0.32),
                     radius: active ? 16 : 12, x: 0, y: active ? 10 : 7)
@@ -164,48 +163,6 @@ private struct CardFocusContent: View {
         #endif
     }
 }
-
-/// Primary action (play / resume): ember fill, brighten + scale on focus.
-struct PrimaryActionStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        PrimaryActionContent(configuration: configuration)
-    }
-}
-
-private struct PrimaryActionContent: View {
-    let configuration: ButtonStyleConfiguration
-    @Environment(\.isFocused) private var focused
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @EnvironmentObject private var theme: ThemeManager   // observe so a theme change repaints this style
-    #if os(macOS)
-    @State private var isHovered = false   // Mac drives the same brighten/scale/glow from pointer hover
-    #endif
-    var body: some View {
-        // On Mac, pointer hover stands in for the focus engine; iOS/tvOS keep using `focused`.
-        #if os(macOS)
-        let active = focused || isHovered
-        #else
-        let active = focused
-        #endif
-        let label = configuration.label
-            .font(Theme.Typography.label)
-            .foregroundStyle(Theme.Palette.onAccent)
-            .padding(.horizontal, Theme.Space.lg)
-            .padding(.vertical, Theme.Space.md)
-            .background(active ? Theme.Palette.accentBright : Theme.Palette.accent,
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-            .scaleEffect(active && !reduceMotion ? 1.06 : (configuration.isPressed ? 0.97 : 1))
-            .shadow(color: Theme.Palette.accent.opacity(active ? 0.55 : 0), radius: 26, y: 12)
-            .animation(reduceMotion ? nil : Theme.Motion.focus, value: active)
-        #if os(macOS)
-        return label.onHover { isHovered = $0 }
-        #else
-        return label
-        #endif
-    }
-}
-
-// Chips live in ChipButtonStyle.swift (its API is used across 12 call sites).
 
 /// List row (stream, episode, addon): a surface card that brightens and gains an ember ring on focus.
 struct RowFocusStyle: ButtonStyle {

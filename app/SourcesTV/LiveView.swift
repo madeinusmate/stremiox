@@ -9,8 +9,6 @@ import SwiftUI
 /// no VOD chrome) and plays through the player's live-tuned path. The screen reuses the engine + player
 /// wholesale — no EPG, no M3U import.
 ///
-/// Empty state: when no installed add-on exposes a live catalog there are no live rows, so the screen
-/// nudges the user to the Add-ons tab rather than showing a blank surface.
 struct LiveView: View {
     @EnvironmentObject private var core: CoreBridge
     @EnvironmentObject private var theme: ThemeManager
@@ -65,12 +63,11 @@ struct LiveView: View {
         focusModel.seedIfEmpty(core.liveBoardRows.first?.items.first?.focusedHero)
     }
 
-    /// When no installed add-on exposes a live catalog, point the user at Add-ons rather than a blank page.
     private var emptyState: some View {
         CoreEmptyState(
             systemImage: "dot.radiowaves.left.and.right",
-            title: "No Live TV add-ons installed",
-            message: "Install an add-on that provides live TV, channels, or events in the Add-ons tab and its channels will show up here."
+            title: "No channels available yet",
+            message: "Channels appear when your provider responds. Check your providers in Settings → Add-ons."
         )
         .frame(minHeight: 470)
     }

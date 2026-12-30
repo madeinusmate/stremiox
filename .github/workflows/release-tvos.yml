@@ -93,6 +93,9 @@ jobs:
           xcodebuild -project StremioX.xcodeproj -scheme StremioXTVLite \
             -configuration Release -destination 'generic/platform=tvOS' \
             -derivedDataPath build/ci-lite CODE_SIGNING_ALLOWED=NO build
+          test -d build/ci/Build/Products/Release-appletvos/iStremio.app/PlugIns/iStremioTopShelf.appex
+          test -d build/ci-lite/Build/Products/Release-appletvos/iStremio.app/PlugIns/iStremioLiteTopShelf.appex
+          ./scripts/verify-topshelf.sh
           xcodebuild -project StremioX.xcodeproj -scheme StremioXiOSNative \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath build/ci-ios CODE_SIGNING_ALLOWED=NO build

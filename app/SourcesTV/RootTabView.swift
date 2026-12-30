@@ -47,6 +47,8 @@ final class PlayerPresenter: ObservableObject {
 struct RootView: View {
     @EnvironmentObject private var presenter: PlayerPresenter
     @EnvironmentObject private var profiles: ProfileStore
+    @EnvironmentObject private var core: CoreBridge
+    @EnvironmentObject private var topShelfLinks: TopShelfDeepLinkRouter
     @State private var splashDone = false
 
     var body: some View {
@@ -74,13 +76,39 @@ struct RootView: View {
             }
         }
         .fullScreenCover(isPresented: pickerPresented) { ProfilePickerView() }
+        .fullScreenCover(item: $topShelfLinks.detail) { target in
+            TopShelfDetailCover(target: target)
+        }
         // Re-sync the bar's visibility after playback ends: two shots, because the desync can
         // assert itself after the first layout settles.
         .onChange(of: presenter.request?.id) {
             guard presenter.request == nil else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { TabBarHealer.heal("player-closed") }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { TabBarHealer.heal("player-closed+3s") }
+            topShelfLinks.consumeIfReady(splashDone: splashDone, presenter: presenter)
         }
+        .onAppear {
+            publishTopShelf()
+            topShelfLinks.consumeIfReady(splashDone: splashDone, presenter: presenter)
+        }
+        .onChange(of: topShelfLinks.arrival) {
+            topShelfLinks.consumeIfReady(splashDone: splashDone, presenter: presenter)
+        }
+        .onChange(of: splashDone) {
+            publishTopShelf()
+            topShelfLinks.consumeIfReady(splashDone: splashDone, presenter: presenter)
+        }
+        .onChange(of: profiles.pickedThisLaunch) {
+            topShelfLinks.consumeIfReady(splashDone: splashDone, presenter: presenter)
+        }
+        .onChange(of: profiles.activeID) { publishTopShelf() }
+        .onChange(of: profiles.cwItems.map { "\($0.id):\($0.progress)" }) { publishTopShelf() }
+        .onChange(of: core.continueWatching.map { "\($0.id):\($0.progress)" }) { publishTopShelf() }
+        .onChange(of: core.boardRows.first?.id) { publishTopShelf() }
+    }
+
+    private func publishTopShelf() {
+        TopShelfPublisher.publish()
     }
 
     /// Cold start with a real choice, or Settings' "Switch Profile". Dismissing with Menu counts

@@ -15,6 +15,16 @@ struct HomeView: View {
         profiles.activeUsesEngineHistory ? core.continueWatching : profiles.cwItems
     }
 
+    /// Home keeps the other catalog rails. The Featured Movies and Featured Shows
+    /// rows are the default Cinemeta lists and are left off this screen.
+    private var homeRows: [CoreBoardRow] {
+        core.boardRows.filter { row in
+            let featured = row.title.localizedCaseInsensitiveContains("featured")
+            let movieOrShow = row.type == "movie" || row.type == "series"
+            return !(featured && movieOrShow)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -34,10 +44,10 @@ struct HomeView: View {
                             // history inside CoreBridge.removeFromLibrary.
                             CoreContinueWatchingRow(items: continueWatching, focusModel: focusModel)
                         }
-                        ForEach(core.boardRows) { row in
+                        ForEach(homeRows) { row in
                             CoreCatalogRowView(row: row, focusModel: focusModel)
                         }
-                        if continueWatching.isEmpty && core.boardRows.isEmpty {
+                        if continueWatching.isEmpty && homeRows.isEmpty {
                             if account.isSignedIn { LoadingRail() } else { CoreEmptyState.signedOut }
                         }
                     }
@@ -49,7 +59,7 @@ struct HomeView: View {
             .background(Theme.Palette.canvas.ignoresSafeArea())
         }
         .onAppear { configureMetaSources(); seed() }
-        .onChange(of: core.boardRows.first?.id) { seed() }
+        .onChange(of: homeRows.first?.id) { seed() }
         .onChange(of: core.continueWatching.first?.id) { seed() }
         .onChange(of: profiles.activeID) { seed() }
         .onChange(of: core.addons.count) { configureMetaSources() }
@@ -65,7 +75,7 @@ struct HomeView: View {
     /// details so heroes are rich on first focus.
     private func seed() {
         focusModel.seedIfEmpty(continueWatching.first?.focusedHero
-                               ?? core.boardRows.first?.items.first?.focusedHero)
+                               ?? homeRows.first?.items.first?.focusedHero)
         focusModel.warm(continueWatching.map(\.focusedHero))
     }
 

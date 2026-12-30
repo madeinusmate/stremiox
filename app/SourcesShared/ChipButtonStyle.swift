@@ -2,8 +2,8 @@ import SwiftUI
 
 extension View {
     /// Let the system handle highlighting, focus, accessibility and pressed states.
-    @ViewBuilder func primaryActionButton(tint: Color = Theme.Palette.accent, ink: Color = Theme.Palette.onAccent) -> some View {
-        let action = self.font(Theme.Typography.label.bold()).controlSize(.large)
+    @ViewBuilder func primaryActionButton(size: ControlSize = .large, tint: Color = Theme.Palette.accent, ink: Color = Theme.Palette.onAccent) -> some View {
+        let action = self.font(Theme.Typography.label.bold()).controlSize(size)
             .buttonBorderShape(.capsule).tint(tint).foregroundStyle(ink)
         if #available(iOS 26, macOS 26, tvOS 26, *) {
             action.buttonStyle(.glassProminent)

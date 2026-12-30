@@ -8,11 +8,11 @@ import Foundation
 /// seeders matter mainly for raw torrents, which a debrid user rarely lands on.
 enum StreamRanking {
     /// Keep a manual choice while it remains in the current title’s filtered results.
-    static func movieSelection(in groups: [CoreStreamSourceGroup], selectedMovieURL: URL?,
+    static func sourceSelection(in groups: [CoreStreamSourceGroup], preferredSourceURL: URL?,
                                continuity: String?) -> CoreStream? {
         guard !groups.isEmpty else { return nil }
-        if let selectedMovieURL,
-           let match = groups.lazy.flatMap(\.streams).first(where: { $0.playableURL == selectedMovieURL }) {
+        if let preferredSourceURL,
+           let match = groups.lazy.flatMap(\.streams).first(where: { $0.playableURL == preferredSourceURL }) {
             return match
         }
         return StreamRanking.best(groups, continuity: continuity)
@@ -307,6 +307,49 @@ enum StreamRanking {
     /// which countries, and works for flags not listed in langTokens.
     private static func flagCount(_ text: String) -> Int {
         text.unicodeScalars.filter { (0x1F1E6...0x1F1FF).contains($0.value) }.count / 2
+    }
+
+    /// Language shown on a source row. Nil when the add-on text does not advertise one.
+    /// Title words before the year or resolution are ignored, so "The Italian Job" is not
+    /// labelled Italian. Multi and dual releases keep that label instead of a single language.
+    static func sourceLanguage(_ stream: CoreStream) -> String? {
+        let text = qualityText(stream)
+        let tags = technicalTags(text)
+        if tags.contains("multi") { return "Multi" }
+        if tags.contains("dual") { return "Dual audio" }
+        var codes = languageNames.keys.filter { claimsLanguage(tags, $0) || claimsLanguageCode(tags, $0) }
+        for code in flagLanguages(tags) where !codes.contains(code) { codes.append(code) }
+        let labels = codes.compactMap { languageNames[$0] }.sorted()
+        if labels.count >= 2 { return labels.joined(separator: " · ") }
+        return labels.first
+    }
+
+    private static let languageNames: [String: String] = [
+        "en": "English", "es": "Spanish", "fr": "French", "de": "German", "it": "Italian",
+        "pt": "Portuguese", "hi": "Hindi", "ja": "Japanese", "ko": "Korean", "zh": "Chinese",
+        "ar": "Arabic", "ru": "Russian",
+    ]
+
+    /// Release tags such as ITA, ENG, or FRE, checked only as whole tokens.
+    private static let languageCodes: [String: [String]] = [
+        "en": ["eng"], "es": ["spa", "esp"], "fr": ["fre", "fra"],
+        "de": ["ger", "deu"], "it": ["ita"], "pt": ["por"],
+        "hi": ["hin"], "ja": ["jpn"], "ko": ["kor"],
+        "zh": ["chi", "zho"], "ar": ["ara"], "ru": ["rus"],
+    ]
+
+    private static let flagLanguage: [String: String] = [
+        "🇬🇧": "en", "🇺🇸": "en", "🇦🇺": "en", "🇪🇸": "es", "🇲🇽": "es", "🇫🇷": "fr",
+        "🇩🇪": "de", "🇮🇹": "it", "🇵🇹": "pt", "🇧🇷": "pt", "🇮🇳": "hi", "🇯🇵": "ja",
+        "🇰🇷": "ko", "🇨🇳": "zh", "🇹🇼": "zh", "🇷🇺": "ru", "🇸🇦": "ar",
+    ]
+
+    private static func claimsLanguageCode(_ text: String, _ code: String) -> Bool {
+        (languageCodes[code] ?? []).contains { boundedMatch(text, $0) }
+    }
+
+    private static func flagLanguages(_ text: String) -> [String] {
+        flagLanguage.compactMap { flag, code in text.contains(flag) ? code : nil }
     }
 
     /// True when the stream advertises a resolution but its KNOWN file size is far too small to

@@ -166,6 +166,7 @@ targets:
       - SourcesShared # OS-agnostic layer: engine bridge, models, account, ranking, themes
       - Sources/Player
       - Sources/NodeServer.swift
+      - path: SourcesTVTopShelf/TopShelfSnapshot.swift
       - ResourcesTV/Assets.xcassets
       - path: Resources/server.js
         buildPhase: resources
@@ -188,6 +189,10 @@ targets:
       # category never loaded at runtime, and every avDisplayManager access
       # aborted with an unrecognized selector (sim AND device, 2026-06-10).
       - sdk: AVKit.framework
+      - sdk: TVServices.framework
+      - target: StremioXTVTopShelf
+        embed: true
+        codeSign: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stremiox.tv
@@ -201,6 +206,7 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES" # explicit UIScene adoption (tvOS 26 compliance)
         INFOPLIST_KEY_CFBundleDisplayName: iStremio
         INFOPLIST_KEY_CFBundleName: iStremio
+        CODE_SIGN_ENTITLEMENTS: ResourcesTV/StremioXTV.entitlements
         CODE_SIGNING_ALLOWED: "YES"
         CODE_SIGNING_REQUIRED: "NO"
   # Lite/debrid-only tvOS build. This omits NodeMobile and server.js entirely,
@@ -212,6 +218,7 @@ targets:
       - SourcesTV
       - SourcesShared # OS-agnostic layer: engine bridge, models, account, ranking, themes
       - Sources/Player
+      - path: SourcesTVTopShelf/TopShelfSnapshot.swift
       - ResourcesTV/Assets.xcassets
       # Same full font set as the Full build. Lite briefly dropped the CJK face, but libass's
       # CoreText fallback does NOT cover CJK in this build (the original tofu bug), and the
@@ -227,6 +234,10 @@ targets:
       - framework: Vendor/StremioXCore.xcframework
         embed: false
       - sdk: AVKit.framework
+      - sdk: TVServices.framework
+      - target: StremioXTVLiteTopShelf
+        embed: true
+        codeSign: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stremiox.tv.lite
@@ -241,6 +252,64 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: iStremio Lite
         INFOPLIST_KEY_CFBundleName: iStremio Lite
+        CODE_SIGN_ENTITLEMENTS: ResourcesTV/StremioXTVLite.entitlements
+        CODE_SIGNING_ALLOWED: "YES"
+        CODE_SIGNING_REQUIRED: "NO"
+  # Top Shelf extensions. tvOS asks these for Dock content while the app is closed,
+  # so they only read the App Group snapshot the host app writes.
+  StremioXTVTopShelf:
+    # tvOS 13+ Top Shelf must be a modern app extension (NSExtensionMain).
+    # XcodeGen's tv-app-extension product type links TVExtensionMain, and the
+    # process then exits before HeadBoard can ask for content.
+    type: app-extension
+    platform: tvOS
+    sources:
+      - path: SourcesTVTopShelf
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+          - TopShelfLite.entitlements
+    dependencies:
+      - sdk: TVServices.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stremiox.tv.TopShelf
+        PRODUCT_NAME: iStremioTopShelf
+        PRODUCT_MODULE_NAME: iStremioTopShelf
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "97"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_FILE: SourcesTVTopShelf/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: iStremio
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        CODE_SIGN_ENTITLEMENTS: SourcesTVTopShelf/TopShelf.entitlements
+        SKIP_INSTALL: "YES"
+        CODE_SIGNING_ALLOWED: "YES"
+        CODE_SIGNING_REQUIRED: "NO"
+  StremioXTVLiteTopShelf:
+    type: app-extension
+    platform: tvOS
+    sources:
+      - path: SourcesTVTopShelf
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+          - TopShelf.entitlements
+    dependencies:
+      - sdk: TVServices.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stremiox.tv.lite.TopShelf
+        PRODUCT_NAME: iStremioLiteTopShelf
+        PRODUCT_MODULE_NAME: iStremioLiteTopShelf
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "97"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_FILE: SourcesTVTopShelf/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: iStremio Lite
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        CODE_SIGN_ENTITLEMENTS: SourcesTVTopShelf/TopShelfLite.entitlements
+        SKIP_INSTALL: "YES"
         CODE_SIGNING_ALLOWED: "YES"
         CODE_SIGNING_REQUIRED: "NO"
 schemes:
@@ -264,6 +333,7 @@ schemes:
     build:
       targets:
         StremioXTV: all
+        StremioXTVTopShelf: all
     run:
       config: Debug
     archive:
@@ -272,6 +342,7 @@ schemes:
     build:
       targets:
         StremioXTVLite: all
+        StremioXTVLiteTopShelf: all
     run:
       config: Debug
     archive:

@@ -5,6 +5,7 @@ struct StremioTVApp: App {
     @StateObject private var account = StremioAccount()
     @StateObject private var core = CoreBridge.shared
     @StateObject private var presenter = PlayerPresenter()
+    @StateObject private var topShelfLinks = TopShelfDeepLinkRouter()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -40,12 +41,17 @@ struct StremioTVApp: App {
             .environmentObject(presenter)
             .environmentObject(ThemeManager.shared)
             .environmentObject(ProfileStore.shared)
+            .environmentObject(topShelfLinks)
             .preferredColorScheme(.dark)
+            .onOpenURL { topShelfLinks.receive($0) }
             .onChange(of: scenePhase) { _, phase in
                 // Distinguishes "the system suspended us" (an unhandled menu press)
                 // from "we crashed" when a device report says the app vanished.
                 DiagnosticsLog.log("app", "scenePhase → \(String(describing: phase))")
-                if phase == .active { UpdateChecker.shared.checkIfStale() }
+                if phase == .active {
+                    UpdateChecker.shared.checkIfStale()
+                    TopShelfPublisher.publish()
+                }
             }
             .onAppear {
                 // Profile housekeeping (the library repair scan + sync probe) is background work;

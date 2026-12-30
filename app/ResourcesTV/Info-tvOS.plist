@@ -12,6 +12,20 @@
 	</dict>
 	<!-- Schemes the player's "Play in" handoff may probe with canOpenURL; keep in sync
 	     with ExternalPlayers.candidates. -->
+	<!-- Top Shelf actions open these schemes. Full uses istremio, Lite uses
+	     istremiolite; both are registered so a shared plist still delivers the URL. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.stremiox.tv</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>istremio</string>
+				<string>istremiolite</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>infuse</string>

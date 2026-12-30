@@ -34,12 +34,8 @@ private func prepareTorrentStream(_ stream: CoreStream) -> Task<Void, Never>? {
     }
 }
 
-/// Touch / Mac detail page. Loads meta through the shared engine, then presents the same cinematic
-/// composition the tvOS `DetailView` uses — a full-bleed backdrop from `meta.background` with a dark
-/// gradient scrim, the hero (logo or title, year · runtime · genres · rating, synopsis) over it, a
-/// Play / Watch action, and the source list styled as surface cards. Series show a season selector and
-/// an episode list; tapping an episode pushes its own per-episode source-list screen (`iOSEpisodeStreams`)
-/// with the full ranked sources + Quality picker, mirroring the tvOS `CoreEpisodeStreams` flow.
+/// Movies and episodes share a source picker. Only Watch starts playback.
+/// Series expose their season selector and episode list below the hero.
 ///
 /// The PRESENTATION mirrors tvOS, and playback is now primed like tvOS too: before launching the
 /// player, every play path wires the engine Player and (for torrents) creates the torrent on the
@@ -63,7 +59,7 @@ struct iOSDetailView: View {
     @State private var presentation: Presentation?
     @State private var preparing = false                 // movie Watch Now is resolving
     @State private var showingMovieSources = false
-    @State private var selectedMovieURL: URL?
+    @State private var preferredSourceURL: URL?
     @State private var season = 1
     @State private var settleTimedOut = false            // movie/live resolution gave up → "No sources found", not a spinner
     @State private var torrentPrime: Task<Void, Never>?  // outstanding torrent /create retry loop, cancelled on disappear / new pick
@@ -102,7 +98,7 @@ struct iOSDetailView: View {
     var body: some View {
         let groups = type == "series" || LiveTypes.contains(type) ? [] :
             StreamRanking.rankedGroups(displayGroups(core.streamGroups(forStreamId: id)))
-        let selection = movieSelection(in: groups)
+        let selection = sourceSelection(in: groups)
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.lg) {
                 if LiveTypes.contains(type) {
@@ -121,41 +117,10 @@ struct iOSDetailView: View {
         }
         .background(Theme.Palette.canvas.ignoresSafeArea())
         .artworkNavigation()
-        .toolbar {
-            if type == "movie" {
-                ToolbarItem(placement: .primaryAction) {
-                    qualityButton(selection)
-                }
-                if let selection, selection.isTorrent, let meta {
-                    if #available(iOS 26, macOS 26, *) {
-                        ToolbarSpacer(.fixed, placement: .primaryAction)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        DownloadButton(stream: selection, meta: moviePlaybackMeta(meta), inToolbar: true)
-                    }
-                }
-            }
-        }
-        .navigationDestination(isPresented: $showingMovieSources) {
-            ScrollView {
-                iOSSourceList(
-                    groups: groups,
-                    progress: core.streamLoadProgress(forStreamId: id),
-                    states: groups.isEmpty ? core.streamAddonStates(forStreamId: id) : [],
-                    settleTimedOut: settleTimedOut,
-                    selectionOnly: true,
-                    selectedURL: selection?.playableURL
-                ) { _, url in
-                    selectedMovieURL = url
-                    showingMovieSources = false
-                }
-                .padding(.horizontal, layout.inset)
-                .padding(.vertical, Theme.Space.md)
-            }
-            .background(Theme.Palette.canvas.ignoresSafeArea())
-            .browseTitle("Sources")
-            .task { await timeOutSourceSearch() }
-        }
+        .modifier(DetailSourceControls(enabled: type == "movie", streamID: id, groups: groups,
+                                       selection: selection, playback: meta.map(moviePlaybackMeta),
+                                       showingSources: $showingMovieSources, selectedURL: $preferredSourceURL,
+                                       settleTimedOut: $settleTimedOut))
         // Guard the meta load: the shared CoreBridge already holds this title's meta on an A -> back -> A
         // revisit, so re-loading it churns the engine and momentarily blanks the hero for no reason.
         .onAppear {
@@ -174,7 +139,6 @@ struct iOSDetailView: View {
             // The pushed source picker still needs this movie’s live add-on results.
             if !showingMovieSources { core.unloadMeta(); torrentPrime?.cancel() }
         }
-        .task { await timeOutSourceSearch() }
         .platformFullScreenPlayerCover(item: $presentation) { item in
             switch item {
             case .player(let launch):
@@ -190,13 +154,6 @@ struct iOSDetailView: View {
                              recordMeta: nil, onClose: { presentation = nil })
             }
         }
-    }
-
-    // The detail task is cancelled while the source picker is pushed.
-    private func timeOutSourceSearch() async {
-        guard !settleTimedOut else { return }
-        try? await Task.sleep(for: .seconds(12))
-        if !Task.isCancelled { settleTimedOut = true }
     }
 
     /// Open the meta's trailer in the native mpv player via the embedded server's `/yt` route — the
@@ -449,23 +406,8 @@ struct iOSDetailView: View {
 
     // Resolve the choice against the current results so late add-ons don't override a manual
     // selection and a filtered-out stream can't remain the Watch or Download target.
-    private func movieSelection(in groups: [CoreStreamSourceGroup]) -> CoreStream? {
-        StreamRanking.movieSelection(in: groups, selectedMovieURL: selectedMovieURL, continuity: rememberedQuality)
-    }
-
-    private func qualityButton(_ selected: CoreStream?) -> some View {
-        let label = selected.map { stream in
-            [StreamRanking.qualityLabel(stream), StreamRanking.sourceDetail(stream).size]
-                .compactMap { $0 }.joined(separator: " · ")
-        } ?? "Quality"
-        return Button { showingMovieSources = true } label: {
-            HStack(spacing: 6) {
-                Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                Image(systemName: "chevron.right").font(.caption.bold())
-            }
-        }
-        .accessibilityLabel(selected == nil ? "Quality" : "Quality, \(label)")
-        .accessibilityHint("Choose a source")
+    private func sourceSelection(in groups: [CoreStreamSourceGroup]) -> CoreStream? {
+        StreamRanking.sourceSelection(in: groups, preferredSourceURL: preferredSourceURL, continuity: rememberedQuality)
     }
 
     private func moviePlaybackMeta(_ m: CoreMetaItem) -> PlaybackMeta {
@@ -508,7 +450,7 @@ struct iOSDetailView: View {
         guard !preparing, let m = meta else { return }
         preparing = true; defer { preparing = false }
         primePlayback(stream)
-        selectedMovieURL = url
+        preferredSourceURL = url
         let pm = moviePlaybackMeta(m)
         presentation = .player(PlayerLaunch(url: url, title: m.name, headers: stream.requestHeaders,
                                             resume: await resume(pm), meta: pm,
@@ -705,9 +647,6 @@ struct iOSDetailView: View {
         }
     }
 
-    /// Tapping an episode now PUSHES its own source-list screen (the full ranked sources + Quality
-    /// picker) instead of silently auto-playing the best source — mirroring the tvOS `CoreEpisodeStreams`
-    /// flow. The user sees every source for that episode and picks one, which plays via the primed path.
     @ViewBuilder private func episodeRow(_ v: CoreVideo, isWatched: Bool, progress: Double) -> some View {
         if let m = meta {
             NavigationLink {
@@ -818,14 +757,83 @@ struct iOSDetailView: View {
     }
 }
 
-// MARK: - Per-episode source list (mirrors tvOS CoreEpisodeStreams)
+/// Movie and episode source choices update both Watch and Download without launching playback.
+private struct DetailSourceControls: ViewModifier {
+    let enabled: Bool
+    let streamID: String
+    let groups: [CoreStreamSourceGroup]
+    let selection: CoreStream?
+    let playback: PlaybackMeta?
+    @Binding var showingSources: Bool
+    @Binding var selectedURL: URL?
+    @Binding var settleTimedOut: Bool
+    @EnvironmentObject private var core: CoreBridge
+    @Environment(\.browseLayout) private var layout
 
-/// The screen pushed when a series episode is tapped — the touch/Mac twin of the tvOS
-/// `CoreEpisodeStreams`. It shows the episode's own backdrop, title, and overview, then the FULL
-/// ranked source list (with the Quality picker) via the shared `iOSSourceList`, fed with that
-/// episode's streamId. Picking a source primes playback (engine Player + torrent /create) and
-/// presents the native player — exactly like the movie path. This replaces the old behaviour where
-/// tapping an episode silently auto-played the best source and showed no sources / no quality picker.
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                if enabled {
+                    ToolbarItem(placement: .primaryAction) {
+                        qualityButton(selection)
+                    }
+                    if let selection, selection.isTorrent, let playback {
+                        if #available(iOS 26, macOS 26, *) {
+                            ToolbarSpacer(.fixed, placement: .primaryAction)
+                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            DownloadButton(stream: selection, meta: playback, inToolbar: true)
+                        }
+                    }
+                }
+            }
+            .task { await timeOutSourceSearch() }
+            .navigationDestination(isPresented: $showingSources) {
+                ScrollView {
+                    iOSSourceList(
+                        groups: groups,
+                        progress: core.streamLoadProgress(forStreamId: streamID),
+                        states: groups.isEmpty ? core.streamAddonStates(forStreamId: streamID) : [],
+                        settleTimedOut: settleTimedOut,
+                        selectionOnly: true,
+                        selectedURL: selection?.playableURL
+                    ) { _, url in
+                        selectedURL = url
+                        showingSources = false
+                    }
+                    .padding(.horizontal, layout.inset)
+                    .padding(.vertical, Theme.Space.md)
+                }
+                .background(Theme.Palette.canvas.ignoresSafeArea())
+                .browseTitle("Sources")
+                .task { await timeOutSourceSearch() }
+            }
+    }
+
+    private func qualityButton(_ selected: CoreStream?) -> some View {
+        let label = selected.map { stream in
+            [StreamRanking.qualityLabel(stream), StreamRanking.sourceDetail(stream).size]
+                .compactMap { $0 }.joined(separator: " · ")
+        } ?? "Quality"
+        return Button { showingSources = true } label: {
+            HStack(spacing: 6) {
+                Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Image(systemName: "chevron.right").font(.caption.bold())
+            }
+        }
+        .accessibilityLabel(selected == nil ? "Quality" : "Quality, \(label)")
+        .accessibilityHint("Choose a source")
+    }
+
+    private func timeOutSourceSearch() async {
+        guard !settleTimedOut else { return }
+        try? await Task.sleep(for: .seconds(12))
+        if !Task.isCancelled { settleTimedOut = true }
+    }
+}
+
+// MARK: - Episode details
+
 struct iOSEpisodeStreams: View {
     let meta: CoreMetaItem
     let video: CoreVideo
@@ -841,27 +849,54 @@ struct iOSEpisodeStreams: View {
 
     @Environment(\.browseLayout) private var layout
 
+    @State private var showingSources = false
+    @State private var selectedURL: URL?
+
+    private var playback: PlaybackMeta {
+        PlaybackMeta(libraryId: meta.id, videoId: video.id, type: "series", name: meta.name,
+                     poster: video.thumbnail ?? meta.poster, season: video.season ?? season, episode: video.episode)
+    }
+
     var body: some View {
+        let groups = StreamRanking.rankedGroups(displayGroups(core.streamGroups(forStreamId: video.id)))
+        let selection = StreamRanking.sourceSelection(in: groups, preferredSourceURL: selectedURL, continuity: rememberedQuality)
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Space.lg) {
+            VStack(alignment: .leading, spacing: layout.compactHeight ? 8 : 14) {
                 hero
-                iOSSourceList(
-                    groups: StreamRanking.rankedGroups(displayGroups(core.streamGroups(forStreamId: video.id))),
-                    progress: core.streamLoadProgress(forStreamId: video.id),
-                    states: core.streamAddonStates(forStreamId: video.id),
-                    settleTimedOut: settleTimedOut,
-                    continuity: rememberedQuality,
-                    downloadMeta: PlaybackMeta(libraryId: meta.id, videoId: video.id, type: "series", name: meta.name,
-                                               poster: video.thumbnail ?? meta.poster, season: video.season ?? season, episode: video.episode),
-                    onChoose: { stream, url in Task { await play(stream, url: url) } }
-                )
-                .padding(.horizontal, Theme.Space.md)
+                ActionFlow(spacing: 8) {
+                    Button {
+                        guard let selection, let url = selection.playableURL else { return }
+                        selectedURL = url
+                        Task { await play(selection, url: url) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if preparing { ProgressView().tint(Theme.Palette.onAccent) }
+                            else { Image(systemName: "play.fill") }
+                            Text("Watch")
+                        }
+                    }
+                    .primaryActionButton()
+                    .disabled(selection == nil || preparing)
+                    iOSLibraryChip().disabled(core.metaDetails?.meta?.id != meta.id)
+                }
+                .padding(.horizontal, layout.inset).padding(.top, Theme.Space.xs)
+                if let overview = video.overview, !overview.isEmpty {
+                    Text(overview)
+                        .font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
+                        .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 720, alignment: .leading)
+                        .padding(.horizontal, layout.inset)
+                }
             }
             .padding(.bottom, Theme.Space.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Palette.canvas.ignoresSafeArea())
         .artworkNavigation()
+        .modifier(DetailSourceControls(enabled: true, streamID: video.id, groups: groups,
+                                       selection: selection, playback: playback,
+                                       showingSources: $showingSources, selectedURL: $selectedURL,
+                                       settleTimedOut: $settleTimedOut))
         // The engine loads per-episode streams on demand; trigger that load for THIS episode — but only
         // when the resident streams aren't already this episode's, so a back/forward revisit doesn't churn.
         .onAppear {
@@ -876,10 +911,6 @@ struct iOSEpisodeStreams: View {
             }
         }
         .onDisappear { torrentPrime?.cancel() }
-        .task {
-            try? await Task.sleep(for: .seconds(12))
-            settleTimedOut = true
-        }
         .platformFullScreenPlayerCover(item: $player) { launch in
             PlayerScreen(
                 url: launch.url, title: launch.title, headers: launch.headers, resumeSeconds: launch.resume,
@@ -891,8 +922,7 @@ struct iOSEpisodeStreams: View {
         }
     }
 
-    /// Episode backdrop + show eyebrow + episode title + S·E / air date / facts + overview, mirroring
-    /// the tvOS `CoreEpisodeStreams` header block.
+    /// Keep the artwork and episode facts above the playback controls.
     private var hero: some View {
         Group {
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
@@ -908,20 +938,12 @@ struct iOSEpisodeStreams: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
                 metaRow
-                if let overview = video.overview, !overview.isEmpty {
-                    Text(overview)
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 760, alignment: .leading)
-                }
             }
-            .padding(.horizontal, Theme.Space.md)
-            .padding(.bottom, Theme.Space.lg)
+            .padding(.horizontal, layout.inset)
+            .padding(.bottom, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, layout.safeArea.top + (layout.compactHeight ? 60 : 150))
+        .padding(.top, layout.safeArea.top + 60)
         .frame(minHeight: layout.detailArtHeight, alignment: .bottomLeading)
         .background { backdrop }
         // Cap the episode hero ZStack's own width to the viewport (same fix as iOSDetailView.hero).
@@ -933,7 +955,7 @@ struct iOSEpisodeStreams: View {
     }
 
     private var metaRow: some View {
-        HStack(spacing: Theme.Space.md) {
+        ActionFlow(spacing: Theme.Space.sm) {
             Text("S\(season) · E\(video.episode ?? 0)")
             if let released = video.released, released.count >= 10 { Text(String(released.prefix(10))) }
             if let rt = meta.runtime { Text(rt) }
@@ -961,9 +983,7 @@ struct iOSEpisodeStreams: View {
         torrentPrime?.cancel()
         torrentPrime = prepareTorrentStream(stream)
         let name = "\(meta.name)  ·  S\(video.season ?? season)E\(video.episodeNumber)"
-        let pm = PlaybackMeta(libraryId: meta.id, videoId: video.id, type: "series",
-                              name: meta.name, poster: video.thumbnail ?? meta.poster,
-                              season: video.season, episode: video.episode)
+        let pm = playback
         player = iOSDetailView.PlayerLaunch(url: url, title: name, headers: stream.requestHeaders,
                                             resume: await resume(pm), meta: pm,
                                             qualityText: StreamRanking.signature(stream), isTorrent: stream.isTorrent)

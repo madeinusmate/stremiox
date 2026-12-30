@@ -187,7 +187,7 @@ struct MovieSourceLabel: View {
                     Text(name).lineLimit(1).truncationMode(.middle)
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                if stream.isTorrent {
+                if stream.isTorrent || StreamRanking.sourceLanguage(stream) != nil {
                     let seeds = StreamRanking.seederCount(stream)
                     #if os(tvOS)
                     let layout = HStackLayout(spacing: 12)
@@ -195,10 +195,15 @@ struct MovieSourceLabel: View {
                     let layout = ActionFlow(spacing: 12)
                     #endif
                     layout {
-                        if let site = StreamRanking.torrentSite(stream) {
+                        if stream.isTorrent, let site = StreamRanking.torrentSite(stream) {
                             Text(site).fontWeight(.semibold).foregroundStyle(.primary)
                         }
-                        Label("Seeds \(seeds.map(String.init) ?? "—")", systemImage: "arrow.up.circle")
+                        if stream.isTorrent {
+                            Label("Seeds \(seeds.map(String.init) ?? "—")", systemImage: "arrow.up.circle")
+                        }
+                        if let language = StreamRanking.sourceLanguage(stream) {
+                            Label(language, systemImage: "globe")
+                        }
                     }
                     .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
                 }
